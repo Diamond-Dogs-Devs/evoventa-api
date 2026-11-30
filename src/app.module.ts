@@ -9,6 +9,7 @@ import { InventoryModule } from './modules/inventory/inventory.module';
 import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
 import { CacheModule } from './modules/cache/cache.module';
 import { FinancialModule } from './modules/finance/finance.module';
+import { RegisterModule } from './modules/register/prospect.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { FinancialModule } from './modules/finance/finance.module';
     CloudinaryModule,
     CacheModule,
     FinancialModule,
+    RegisterModule,
   ],
   controllers: [AppController],
 })
