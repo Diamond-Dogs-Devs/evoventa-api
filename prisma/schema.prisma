@@ -67,6 +67,13 @@ model Product {
   @@index([isActive])
 }
 
+model Brand {
+  id             String   @id @default(uuid())
+  name           String
+  normalizedName String   @unique
+  createdAt      DateTime @default(now())
+}
+
 //CLIENT
 model Client {
   id        String @id @default(uuid())

@@ -25,6 +25,11 @@ export class ProductsController {
     return this.productsService.create(createProductDto);
   }
 
+  @Get('brands')
+  findBrands(@Query('search') search?: string) {
+    return this.productsService.findBrands(search);
+  }
+
   @Get()
   findAllProducts(@Query() paginationDto: PaginationDto) {
     return this.productsService.findAll(paginationDto);
