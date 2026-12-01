@@ -3,6 +3,7 @@ import {
   IsString,
   IsNumber,
   IsOptional,
+  IsNotEmpty,
   Min,
   IsEnum,
   IsUrl,
@@ -41,6 +42,7 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   brand?: string;
 
   @IsOptional()
