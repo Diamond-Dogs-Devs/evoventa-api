@@ -5,7 +5,8 @@ import { AuthService } from './auth.service';
 
 import { AuthGuard, GetToken, Roles, RolesGuard } from '../../common';
 import { LoginUserDto, RegisterUserDto } from './dto';
-import { Response } from 'express';
+import type { Response } from 'express';
+import { userAuthCookieOptions } from '../../common/security/user-auth-cookie';
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -23,13 +24,9 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const data = await this.authService.loginUser(loginUserDto);
-    response.status(200).cookie('access_token', data.token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      maxAge: 1000 * 60 * 60 * 24,
-      path: '/',
-    });
+    response
+      .status(200)
+      .cookie('access_token', data.token, userAuthCookieOptions);
     return data;
   }
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post } from '@nestjs/common';
+import { Body, Controller, Param, ParseEnumPipe, Post } from '@nestjs/common';
 import { ProspectService } from './prospect.service';
 import { CreateProspectDto } from './dtos/register-user.dto';
 import { AuthProvider } from '@prisma/client';
@@ -8,7 +8,8 @@ export class ProspectController {
 
   @Post(':authProvider')
   register(
-    @Param('authProvider') authProvider: AuthProvider,
+    @Param('authProvider', new ParseEnumPipe(AuthProvider))
+    authProvider: AuthProvider,
     @Body() registerBody: CreateProspectDto,
   ) {
     return this.prospectService.register(authProvider, registerBody);

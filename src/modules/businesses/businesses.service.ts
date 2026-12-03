@@ -25,15 +25,15 @@ export class BusinessesService extends PrismaClient implements OnModuleInit {
     }
   }
 
-  async create(dto: CreateBusinessDto) {
-    await this.ensureProspectExists(dto.prospectId);
-    return this.business.create({ data: dto });
+  async create(prospectId: string, dto: CreateBusinessDto) {
+    await this.ensureProspectExists(prospectId);
+    return this.business.create({ data: { ...dto, prospectId } });
   }
 
-  async findAll({ page, limit, search }: PaginationDto) {
+  async findAll(prospectId: string, { page, limit, search }: PaginationDto) {
     const where: Prisma.BusinessWhereInput = search
-      ? { name: { contains: search, mode: 'insensitive' } }
-      : {};
+      ? { prospectId, name: { contains: search, mode: 'insensitive' } }
+      : { prospectId };
     const total = await this.business.count({ where });
 
     return {
@@ -47,24 +47,23 @@ export class BusinessesService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  async findOne(id: string) {
-    const business = await this.business.findUnique({ where: { id } });
+  async findOne(prospectId: string, id: string) {
+    const business = await this.business.findFirst({
+      where: { id, prospectId },
+    });
     if (!business) {
       throw new NotFoundException(`Business with id ${id} not found`);
     }
     return business;
   }
 
-  async update(id: string, dto: UpdateBusinessDto) {
-    await this.findOne(id);
-    if (dto.prospectId !== undefined) {
-      await this.ensureProspectExists(dto.prospectId);
-    }
-    return this.business.update({ where: { id }, data: dto });
+  async update(prospectId: string, id: string, dto: UpdateBusinessDto) {
+    await this.findOne(prospectId, id);
+    return this.business.update({ where: { id, prospectId }, data: dto });
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
-    return this.business.delete({ where: { id } });
+  async remove(prospectId: string, id: string) {
+    await this.findOne(prospectId, id);
+    return this.business.delete({ where: { id, prospectId } });
   }
 }

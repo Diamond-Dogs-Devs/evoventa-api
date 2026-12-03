@@ -4,7 +4,10 @@ import { AppModule } from './app.module';
 import { envs } from './config/envs';
 import { HttpCustomExceptionFilter } from './common/exceptions/HttpCustomExceptionFilter';
 import { NextFunction, Request, Response } from 'express';
-import { isAllowedOrigin } from './common/security/origin-policy';
+import {
+  isAllowedOrigin,
+  isServerSideOnboardingRequest,
+} from './common/security/origin-policy';
 
 async function bootstrap() {
   const logger = new Logger('Main-Gateway');
@@ -13,7 +16,14 @@ async function bootstrap() {
   const production = envs.nodeEnv === 'production';
 
   app.use((request: Request, response: Response, next: NextFunction) => {
-    if (!isAllowedOrigin(request.headers.origin, envs.clientUrls, production)) {
+    if (
+      !isServerSideOnboardingRequest(
+        request.path,
+        request.headers.origin,
+        production,
+      ) &&
+      !isAllowedOrigin(request.headers.origin, envs.clientUrls, production)
+    ) {
       return response.status(403).json({
         statusCode: 403,
         message: 'Origin not allowed',
@@ -28,6 +38,7 @@ async function bootstrap() {
       origin: string | undefined,
       callback: (err: Error | null, allow?: boolean) => void,
     ) => {
+      if (!origin) return callback(null, false);
       if (isAllowedOrigin(origin, envs.clientUrls, production)) {
         return callback(null, true);
       }
