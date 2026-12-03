@@ -1,8 +1,5 @@
-import { RoleList } from '@/modules/auth/enum/role.enum';
-import { Role } from '@prisma/client';
 import {
   IsEmail,
-  IsEnum,
   IsMobilePhone,
   IsOptional,
   IsString,
@@ -25,12 +22,6 @@ export class CreateProspectDto {
   @IsStrongPassword()
   password?: string;
 
-  @IsEnum(RoleList, {
-    message: `Possible role values are ${RoleList}`,
-  })
-  @IsOptional()
-  role: Role = Role.ADMIN;
-
   @IsOptional()
   @IsUrl()
   imageUrl?: string;
@@ -38,8 +29,4 @@ export class CreateProspectDto {
   @IsOptional()
   @IsString()
   imagePublicId?: string;
-
-  @IsOptional()
-  @IsString()
-  firebaseUid?: string;
 }

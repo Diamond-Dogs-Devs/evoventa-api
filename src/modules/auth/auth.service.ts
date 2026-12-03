@@ -26,7 +26,11 @@ export class AuthService extends PrismaClient {
 
   async verifyToken(token: string) {
     try {
-      return this.jwtService.verify(token);
+      const payload = this.jwtService.verify<JWTPayload>(token);
+      if (!payload.id || !payload.email) {
+        throw new Error('Invalid user token');
+      }
+      return payload;
     } catch {
       throw new HttpException('Invalid token', HttpStatus.UNAUTHORIZED);
     }

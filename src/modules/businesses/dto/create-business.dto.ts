@@ -24,8 +24,4 @@ export class CreateBusinessDto {
   @IsInt()
   @Min(1)
   employeeCount?: number;
-
-  @IsString()
-  @IsNotEmpty()
-  prospectId: string;
 }

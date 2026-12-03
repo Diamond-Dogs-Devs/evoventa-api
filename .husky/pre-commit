@@ -1,1 +1,1 @@
-bun run build & bun run lint
+bun run lint & bun test:branch
