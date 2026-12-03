@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Param, Post } from '@nestjs/common';
 import { ProspectService } from './prospect.service';
 import { CreateProspectDto } from './dtos/register-user.dto';
 import { AuthProvider } from '@prisma/client';

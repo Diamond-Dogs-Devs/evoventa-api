@@ -10,6 +10,7 @@ import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
 import { CacheModule } from './modules/cache/cache.module';
 import { FinancialModule } from './modules/finance/finance.module';
 import { RegisterModule } from './modules/register/prospect.module';
+import { BusinessesModule } from './modules/businesses/businesses.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { RegisterModule } from './modules/register/prospect.module';
     CacheModule,
     FinancialModule,
     RegisterModule,
+    BusinessesModule,
   ],
   controllers: [AppController],
 })
