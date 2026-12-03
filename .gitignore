@@ -26,3 +26,7 @@ lerna-debug.log*
 .tmp
 
 /src/generated/prisma
+
+# Agents
+AGENTS.md
+.agents

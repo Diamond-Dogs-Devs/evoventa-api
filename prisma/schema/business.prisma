@@ -1,0 +1,16 @@
+
+model Business {
+  id            String   @id @default(cuid())
+  name          String
+  logoUrl       String?
+  address       String?
+  employeeCount Int      @default(1)
+
+  prospectId    String
+  prospect      Prospect @relation(fields: [prospectId],references: [id],onDelete: Cascade)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([prospectId])
+}

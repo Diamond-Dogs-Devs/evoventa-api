@@ -5,6 +5,7 @@ import {
   ProductStatus,
   Role,
 } from '@prisma/client';
+import { seedBusiness } from './business.seed';
 
 const prisma = new PrismaClient();
 
@@ -14,6 +15,7 @@ function createDate(year: number, month: number, day = 15): Date {
 
 async function main() {
   console.log('🌱 Seeding database...');
+  await seedBusiness(prisma);
 
   // =========================================================
   // USER

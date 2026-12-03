@@ -3,20 +3,32 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { envs } from './config/envs';
 import { HttpCustomExceptionFilter } from './common/exceptions/HttpCustomExceptionFilter';
+import { NextFunction, Request, Response } from 'express';
+import { isAllowedOrigin } from './common/security/origin-policy';
 
 async function bootstrap() {
   const logger = new Logger('Main-Gateway');
 
   const app = await NestFactory.create(AppModule);
+  const production = envs.nodeEnv === 'production';
+
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (!isAllowedOrigin(request.headers.origin, envs.clientUrls, production)) {
+      return response.status(403).json({
+        statusCode: 403,
+        message: 'Origin not allowed',
+        error: 'Forbidden',
+      });
+    }
+    next();
+  });
 
   app.enableCors({
     origin: (
       origin: string | undefined,
       callback: (err: Error | null, allow?: boolean) => void,
     ) => {
-      if (!origin) return callback(null, true);
-
-      if (envs.clientUrls.includes(origin)) {
+      if (isAllowedOrigin(origin, envs.clientUrls, production)) {
         return callback(null, true);
       }
 
@@ -25,10 +37,6 @@ async function bootstrap() {
     credentials: true,
   });
 
-  app.enableCors({
-    origin: ['http://localhost:4000', 'https://evoventa-web.vercel.app'],
-    credentials: true,
-  });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
     new ValidationPipe({
@@ -45,4 +53,7 @@ async function bootstrap() {
   logger.log(`Gateway running on port ${envs.port}`);
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  Logger.error(error);
+  process.exit(1);
+});
