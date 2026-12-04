@@ -5,13 +5,14 @@ import {
   Logger,
   OnModuleInit,
 } from '@nestjs/common';
-import { PrismaClient, Product } from '@prisma/client';
+import { Prisma, PrismaClient, Product } from '@prisma/client';
 
 import { CacheService } from '../cache/cache.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 import { PaginationDto } from '../../common';
 import { CreateProductDto, UpdateProductDto } from './dto';
+import { normalizeBrand } from './helpers/normalize-brand';
 
 @Injectable()
 export class ProductsService extends PrismaClient implements OnModuleInit {
@@ -32,6 +33,10 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
   async create(createProductDto: CreateProductDto) {
     try {
       const { barcode, sku } = createProductDto;
+      const brand =
+        createProductDto.brand === undefined
+          ? undefined
+          : normalizeBrand(createProductDto.brand);
 
       if (barcode) {
         const existingBarcode = await this.product.findUnique({
@@ -59,8 +64,13 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
         }
       }
 
-      const product = await this.product.create({
-        data: createProductDto,
+      const product = await this.$transaction(async (transaction) => {
+        const product = await transaction.product.create({
+          data: { ...createProductDto, ...(brand !== undefined && { brand }) },
+        });
+
+        await this.addBrandToCatalog(transaction, product.brand);
+        return product;
       });
 
       return product;
@@ -110,6 +120,12 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
                 mode: 'insensitive' as const,
               },
             },
+            {
+              brand: {
+                contains: search,
+                mode: 'insensitive' as const,
+              },
+            },
           ]
         : undefined,
     };
@@ -132,6 +148,25 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
         lastPage: lastPage,
       },
     };
+  }
+
+  async findBrands(search?: string) {
+    return this.brand.findMany({
+      where: search
+        ? {
+            name: {
+              contains: search.trim(),
+              mode: 'insensitive',
+            },
+          }
+        : undefined,
+      orderBy: { name: 'asc' },
+      take: 10,
+      select: {
+        id: true,
+        name: true,
+      },
+    });
   }
 
   async findOne(id: string): Promise<Product> {
@@ -164,6 +199,10 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
   async update(id: string, updateProductDto: UpdateProductDto) {
     const cacheKey = `product:${id}`;
     const product = await this.findOne(id);
+    const brand =
+      updateProductDto.brand === undefined
+        ? undefined
+        : normalizeBrand(updateProductDto.brand);
 
     const oldImagePublicId = product.imagePublicId;
     const newImagePublicId = updateProductDto.imagePublicId;
@@ -179,9 +218,15 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
       }
     }
 
-    const updated = await this.product.update({
-      where: { id },
-      data: updateProductDto,
+    const updated = await this.$transaction(async (transaction) => {
+      if (brand !== undefined) {
+        await this.addBrandToCatalog(transaction, brand);
+      }
+
+      return transaction.product.update({
+        where: { id },
+        data: { ...updateProductDto, ...(brand !== undefined && { brand }) },
+      });
     });
 
     await this.cacheService.del(cacheKey);
@@ -235,5 +280,15 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     }
 
     return products;
+  }
+
+  private async addBrandToCatalog(
+    transaction: Prisma.TransactionClient,
+    name: string,
+  ) {
+    await transaction.brand.createMany({
+      data: [{ name, normalizedName: name.toLowerCase() }],
+      skipDuplicates: true,
+    });
   }
 }

@@ -1,17 +1,12 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, Res, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
 
 import { AuthService } from './auth.service';
 
-import {
-  AuthGuard,
-  CurrentUser,
-  GetToken,
-  GetUser,
-  Roles,
-  RolesGuard,
-} from '../../common';
+import { AuthGuard, GetToken, Roles, RolesGuard } from '../../common';
 import { LoginUserDto, RegisterUserDto } from './dto';
+import type { Response } from 'express';
+import { userAuthCookieOptions } from '../../common/security/user-auth-cookie';
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -24,13 +19,33 @@ export class AuthController {
   }
 
   @Post('login')
-  loginUser(@Body() loginUserDto: LoginUserDto) {
-    return this.authService.loginUser(loginUserDto);
+  async loginUser(
+    @Body() loginUserDto: LoginUserDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const data = await this.authService.loginUser(loginUserDto);
+    response
+      .status(200)
+      .cookie('access_token', data.token, userAuthCookieOptions);
+    return data;
   }
 
   @UseGuards(AuthGuard)
-  @Get('verifyToken')
-  verifyToken(@GetUser() user: CurrentUser, @GetToken() token: string) {
-    return [user, token];
+  @Post('verifyToken')
+  verifyToken(@GetToken() token: string) {
+    return this.authService.verifyToken(token);
+  }
+
+  @Post('logout')
+  logout(@Res({ passthrough: true }) response: Response) {
+    response.status(200).clearCookie('access_token', {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+    });
+
+    return {
+      success: true,
+    };
   }
 }

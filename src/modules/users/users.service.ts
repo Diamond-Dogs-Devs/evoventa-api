@@ -4,16 +4,19 @@ import {
   Injectable,
   Logger,
   OnModuleInit,
+  ForbiddenException,
 } from '@nestjs/common';
 
 import * as bcrypt from 'bcrypt';
-import { PrismaClient, User } from '@prisma/client';
+import { PrismaClient, Role, User } from '@prisma/client';
 
 import { PaginationDto } from '../../common';
 import { CreateUserDto, UpdateUserDto } from './dto';
 import { userSelect } from './prisma/user.select';
 import { CacheService } from '../cache/cache.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
+import { AuthService } from '../auth/auth.service';
+import { CompleteProspectDto } from './dto/complete-prospect.dto';
 
 @Injectable()
 export class UsersService extends PrismaClient implements OnModuleInit {
@@ -22,6 +25,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
   constructor(
     private readonly cloudinaryService: CloudinaryService,
     private readonly cacheService: CacheService,
+    private readonly authService: AuthService,
   ) {
     super();
   }
@@ -82,6 +86,35 @@ export class UsersService extends PrismaClient implements OnModuleInit {
       }
       throw new HttpException('Error creating user', HttpStatus.BAD_REQUEST);
     }
+  }
+
+  async completeProspectRegistration(
+    prospectId: string,
+    dto: CompleteProspectDto,
+  ) {
+    const prospect = await this.prospect.findUnique({
+      where: { id: prospectId },
+      select: { email: true },
+    });
+    if (!prospect || dto.email !== prospect.email) {
+      throw new ForbiddenException('Prospect identity does not match');
+    }
+
+    const businessCount = await this.business.count({ where: { prospectId } });
+    if (businessCount === 0) {
+      throw new ForbiddenException('Business registration required');
+    }
+
+    const user = await this.create({ ...dto, role: Role.ADMIN });
+    return {
+      user,
+      access_token: await this.authService.signJWT({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+      }),
+    };
   }
 
   async findByEmail(email: string) {

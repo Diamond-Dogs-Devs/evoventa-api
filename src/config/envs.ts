@@ -1,6 +1,11 @@
 import * as joi from 'joi';
+import 'dotenv/config';
+import dotenv from 'dotenv';
+
+dotenv.config();
 
 interface EnvVars {
+  NODE_ENV: 'development' | 'test' | 'production';
   PORT: number;
   CLIENT_URLS: string[];
   DATABASE_URL: string;
@@ -13,6 +18,10 @@ interface EnvVars {
 
 const envsSchema = joi
   .object({
+    NODE_ENV: joi
+      .string()
+      .valid('development', 'test', 'production')
+      .default('development'),
     PORT: joi.number().required(),
     CLIENT_URLS: joi.array().items(joi.string()).required(),
     DATABASE_URL: joi.string().required(),
@@ -36,6 +45,7 @@ if (error) {
 const envVars: EnvVars = value;
 
 export const envs = {
+  nodeEnv: envVars.NODE_ENV,
   port: envVars.PORT,
   clientUrls: envVars.CLIENT_URLS,
   databaseUrl: envVars.DATABASE_URL,

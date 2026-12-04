@@ -1,0 +1,45 @@
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
+enum RegistrationStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum RegistrationStep {
+  ACCOUNT
+  BUSINESS
+  REVIEW
+  COMPLETED
+}
+
+model Prospect {
+  id                 String             @id @default(cuid())
+
+  name               String
+  email              String             @unique
+  telephone          String?
+
+  password           String?
+  firebaseUid        String?            @unique
+  authProvider       AuthProvider       @default(LOCAL)
+
+  imageUrl            String?
+  imagePublicId       String?
+
+  registrationStatus RegistrationStatus @default(PENDING)
+  currentStep        RegistrationStep   @default(ACCOUNT)
+
+  completedAt        DateTime?
+
+  businesses         Business[]
+
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@index([email])
+  @@index([firebaseUid])
+}
