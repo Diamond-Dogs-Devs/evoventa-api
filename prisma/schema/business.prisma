@@ -11,11 +11,12 @@ model Business {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users    User[]
-  clients  Client[]
-  products Product[]
-  orders   Order[]
-  brands   Brand[]
+  users       User[]
+  clients     Client[]
+  products    Product[]
+  orders      Order[]
+  brands      Brand[]
+  inventories Inventory[]
 
   @@index([prospectId])
 }

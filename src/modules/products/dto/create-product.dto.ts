@@ -8,7 +8,7 @@ import {
   IsEnum,
   IsUrl,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { StatusList } from '../enum/status.enum';
 
 export class CreateProductDto {
@@ -21,10 +21,12 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsUrl()
+  @Transform(({ value }) => (value === '' ? undefined : value))
   imageUrl?: string;
 
   @IsOptional()
   @IsString()
+  @Transform(({ value }) => (value === '' ? undefined : value))
   imagePublicId?: string;
 
   @IsString()

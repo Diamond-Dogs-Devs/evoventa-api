@@ -3,16 +3,24 @@ import {
   Controller,
   Delete,
   Get,
+  HttpStatus,
   Param,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { ProductsService } from './products.service';
 
-import { AuthGuard, CurrentUser, GetUser, PaginationDto } from '../../common';
+import {
+  AuthGuard,
+  GetUser,
+  PaginationDto,
+  type CurrentUser,
+} from '../../common';
 import { CreateProductDto, UpdateProductDto } from './dto';
 
 @Controller('products')
@@ -34,11 +42,20 @@ export class ProductsController {
   }
 
   @Get()
-  findAllProducts(
+  async findAllProducts(
     @GetUser() user: CurrentUser,
     @Query() paginationDto: PaginationDto,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.productsService.findAll(paginationDto, user.businessId);
+    const result = await this.productsService.findAll(
+      paginationDto,
+      user.businessId,
+    );
+    if (result.data.length === 0) {
+      response.status(HttpStatus.NO_CONTENT);
+      return;
+    }
+    return result;
   }
   @Get(':id')
   findOne(@GetUser() user: CurrentUser, @Param('id') id: string) {
