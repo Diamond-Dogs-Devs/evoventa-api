@@ -57,7 +57,7 @@ jobs:
         run: bunx prisma generate
 
       - name: Run migrations
-        run: bunx prisma migrate deploy
+        run: bun prisma:migrate
 
       - name: Lint
         run: bun run lint

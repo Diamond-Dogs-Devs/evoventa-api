@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
@@ -30,13 +36,47 @@ export class AuthService extends PrismaClient {
       if (!payload.id || !payload.email) {
         throw new Error('Invalid user token');
       }
-      return payload;
+      const user = await this.user.findUnique({
+        where: { id: payload.id, isActive: true },
+        select: { businessId: true, email: true, role: true },
+      });
+      if (!user?.businessId || user.email !== payload.email) {
+        throw new Error('Invalid user business');
+      }
+      return { ...payload, businessId: user.businessId, role: user.role };
     } catch {
       throw new HttpException('Invalid token', HttpStatus.UNAUTHORIZED);
     }
   }
 
-  async registerUser(registerUserDto: RegisterUserDto) {
+  async verifyBusinessRegistrationToken(token: string | undefined) {
+    if (!token)
+      throw new UnauthorizedException('Invalid business registration token');
+
+    let userId: string;
+    try {
+      const payload = this.jwtService.verify<{ sub?: string; type?: string }>(
+        token,
+      );
+      if (payload.type !== 'business_registration' || !payload.sub) {
+        throw new Error('Invalid registration claims');
+      }
+      userId = payload.sub;
+    } catch {
+      throw new UnauthorizedException('Invalid business registration token');
+    }
+
+    const user = await this.user.findUnique({
+      where: { id: userId, isActive: true, businessId: null },
+      select: { id: true, name: true, email: true, telephone: true },
+    });
+    if (!user)
+      throw new UnauthorizedException('Invalid business registration token');
+
+    return user;
+  }
+
+  async registerUser(registerUserDto: RegisterUserDto, businessId: string) {
     const { email, password } = registerUserDto;
 
     const exists = await this.user.findUnique({
@@ -52,6 +92,7 @@ export class AuthService extends PrismaClient {
     const user = await this.user.create({
       data: {
         ...registerUserDto,
+        businessId,
         password: hashedPassword,
       },
     });
@@ -60,7 +101,7 @@ export class AuthService extends PrismaClient {
 
     return {
       user: rest,
-      token: await this.signJWT(rest),
+      token: await this.signJWT({ ...rest, businessId }),
     };
   }
 
@@ -71,7 +112,7 @@ export class AuthService extends PrismaClient {
       where: { email },
     });
 
-    if (!user) {
+    if (!user?.isActive) {
       throw new HttpException('Invalid credentials', HttpStatus.BAD_REQUEST);
     }
 
@@ -82,7 +123,16 @@ export class AuthService extends PrismaClient {
     }
 
     const { password: _, ...rest } = user;
-    const token = await this.signJWT(rest);
+
+    if (!user.businessId) {
+      const token = this.jwtService.sign(
+        { sub: user.id, type: 'business_registration' },
+        { expiresIn: '15m' },
+      );
+      return { requiresBusinessRegistration: true, token } as const;
+    }
+
+    const token = await this.signJWT({ ...rest, businessId: user.businessId });
 
     return {
       user: rest,

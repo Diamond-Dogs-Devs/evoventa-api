@@ -6,6 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 
+import { CurrentUser } from '../../common';
 import { PrismaClient } from '@prisma/client';
 
 import { ProductsService } from '../products/products.service';
@@ -34,11 +35,14 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     this.logger.log('Database Connected');
   }
 
-  async create(createOrderDto: CreateOrderDto, userId: string) {
+  async create(createOrderDto: CreateOrderDto, user: CurrentUser) {
+    const { businessId, id: userId } = user;
     const { clientId, orderNumber } = createOrderDto;
 
     const existingOrderNumber = await this.order.findUnique({
-      where: { orderNumber },
+      where: {
+        businessId_userId_orderNumber: { businessId, userId, orderNumber },
+      },
     });
 
     if (existingOrderNumber) {
@@ -48,9 +52,21 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
       );
     }
 
+    const client = await this.client.findFirst({
+      where: { id: clientId, businessId, userId, isActive: true },
+      select: { id: true },
+    });
+
+    if (!client) {
+      throw new HttpException('Client not found', HttpStatus.BAD_REQUEST);
+    }
+
     const productIds = createOrderDto.items.map((item) => item.productId);
 
-    const products = await this.productsService.validateProducts(productIds);
+    const products = await this.productsService.validateProducts(
+      productIds,
+      businessId,
+    );
 
     const totalAmount = createOrderDto.items.reduce((acc, orderItem) => {
       const product = products.find(
@@ -79,6 +95,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
           totalItems,
           clientId,
           userId,
+          businessId,
 
           OrderItem: {
             createMany: {
@@ -125,10 +142,13 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     }
   }
 
-  async findAll(orderPaginationDto: OrderPaginationDto) {
+  async findAll(orderPaginationDto: OrderPaginationDto, user: CurrentUser) {
+    const { businessId, id: userId } = user;
     const { page, limit, search } = orderPaginationDto;
 
     const where = {
+      businessId,
+      userId,
       status: orderPaginationDto.status,
       type: orderPaginationDto.type,
       OR: search
@@ -165,8 +185,9 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  async findOne(id: string) {
-    const cacheKey = `order:${id}`;
+  async findOne(id: string, user: CurrentUser) {
+    const { businessId, id: userId } = user;
+    const cacheKey = `order:${businessId}:${userId}:${id}`;
 
     const cachedOrder = await this.cacheService.get(cacheKey);
 
@@ -175,7 +196,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     }
 
     const order = await this.order.findFirst({
-      where: { id },
+      where: { id, businessId, userId },
       include: {
         OrderItem: {
           select: {
@@ -196,7 +217,10 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
 
     const productIds = order.OrderItem.map((item) => item.productId);
 
-    const products = await this.productsService.validateProducts(productIds);
+    const products = await this.productsService.validateProducts(
+      productIds,
+      businessId,
+    );
 
     const response = {
       ...order,
@@ -214,12 +238,16 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     return response;
   }
 
-  async changeOrderStatus(changeOrderStatusDto: ChangeOrderStatusDto) {
+  async changeOrderStatus(
+    changeOrderStatusDto: ChangeOrderStatusDto,
+    user: CurrentUser,
+  ) {
+    const { businessId, id: userId } = user;
     const { id, status } = changeOrderStatusDto;
-    const cacheKey = `order:${id}`;
+    const cacheKey = `order:${businessId}:${userId}:${id}`;
 
     const order = await this.order.findUnique({
-      where: { id },
+      where: { id, businessId, userId },
     });
 
     if (!order) {
@@ -234,7 +262,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     }
 
     const updated = await this.order.update({
-      where: { id },
+      where: { id, businessId, userId },
       data: { status },
     });
 
@@ -243,10 +271,11 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     return updated;
   }
 
-  async deleteOrder(id: string, isAdmin: boolean) {
-    const cacheKey = `order:${id}`;
+  async deleteOrder(id: string, isAdmin: boolean, user: CurrentUser) {
+    const { businessId, id: userId } = user;
+    const cacheKey = `order:${businessId}:${userId}:${id}`;
     const order = await this.order.findUnique({
-      where: { id },
+      where: { id, businessId, userId },
     });
 
     if (!order) {
@@ -258,7 +287,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
 
     if (order.type === 'QUOTATION') {
       await this.order.delete({
-        where: { id },
+        where: { id, businessId, userId },
       });
 
       await this.cacheService.del(cacheKey);
@@ -277,7 +306,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
       }
 
       await this.order.update({
-        where: { id },
+        where: { id, businessId, userId },
         data: {
           isActive: false,
         },
@@ -293,13 +322,15 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     throw new HttpException('Invalid order type', HttpStatus.BAD_REQUEST);
   }
 
-  async changeOrderType(changeOrderTypeDto: ChangeOrderTypeDto) {
+  async changeOrderType(
+    changeOrderTypeDto: ChangeOrderTypeDto,
+    user: CurrentUser,
+  ) {
+    const { businessId, id: userId } = user;
     const { id, type } = changeOrderTypeDto;
-    const cacheKey = `order:${id}`;
+    const cacheKey = `order:${businessId}:${userId}:${id}`;
     const order = await this.order.findUnique({
-      where: {
-        id,
-      },
+      where: { id, businessId, userId },
     });
 
     if (!order) {
@@ -310,9 +341,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     }
 
     const updated = await this.order.update({
-      where: {
-        id,
-      },
+      where: { id, businessId, userId },
       data: {
         type,
       },

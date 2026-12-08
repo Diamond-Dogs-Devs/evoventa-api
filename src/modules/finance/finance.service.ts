@@ -1,3 +1,4 @@
+import { CurrentUser } from '../../common';
 import {
   HttpException,
   HttpStatus,
@@ -68,11 +69,14 @@ export class FinancialService extends PrismaClient implements OnModuleInit {
   }
 
   private async onInitialData(
+    user: CurrentUser,
     start: Date,
     end: Date,
   ): Promise<FinancialInitialData> {
     const orders = await this.order.findMany({
       where: {
+        businessId: user.businessId,
+        userId: user.id,
         status: 'PAID',
         updatedAt: {
           gte: start,
@@ -172,16 +176,20 @@ export class FinancialService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  private async getFinancialData(startDate?: string, endDate?: string) {
+  private async getFinancialData(
+    user: CurrentUser,
+    startDate?: string,
+    endDate?: string,
+  ) {
     const { start, end } = this.resolveDateRange(startDate, endDate);
 
-    return this.onInitialData(start, end);
+    return this.onInitialData(user, start, end);
   }
 
-  async getPaidOrders(startDate?: string, endDate?: string) {
+  async getPaidOrders(user: CurrentUser, startDate?: string, endDate?: string) {
     try {
       const { end, start } = this.resolveDateRange(startDate, endDate);
-      const { orders, items } = await this.onInitialData(start, end);
+      const { orders, items } = await this.onInitialData(user, start, end);
       const totalAmount = orders.reduce(
         (total, order) => total + order.totalAmount,
         0,
@@ -219,28 +227,34 @@ export class FinancialService extends PrismaClient implements OnModuleInit {
   }
 
   async projectSales(
+    user: CurrentUser,
     startDate?: string,
     endDate?: string,
     monthsToProject = 1,
   ): Promise<ProductProjection[]> {
-    const { items } = await this.getFinancialData(startDate, endDate);
+    const { items } = await this.getFinancialData(user, startDate, endDate);
 
     return this.maths.projectSales(items, monthsToProject);
   }
 
   async projectRevenue(
+    user: CurrentUser,
     startDate?: string,
     endDate?: string,
     monthsToProject = 1,
   ): Promise<ProductProjection[]> {
-    const { items } = await this.getFinancialData(startDate, endDate);
+    const { items } = await this.getFinancialData(user, startDate, endDate);
 
     return this.maths.projectRevenue(items, monthsToProject);
   }
 
-  async estimateFromPreviousYears(startDate?: string, endDate?: string) {
+  async estimateFromPreviousYears(
+    user: CurrentUser,
+    startDate?: string,
+    endDate?: string,
+  ) {
     try {
-      const { items } = await this.getFinancialData(startDate, endDate);
+      const { items } = await this.getFinancialData(user, startDate, endDate);
 
       return this.maths.estimateFromPreviousYears(items);
     } catch (error) {

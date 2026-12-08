@@ -8,7 +8,7 @@ import {
 import { PrismaClient } from '@prisma/client';
 import { CacheService } from '../cache/cache.service';
 
-import { PaginationDto } from '../../common';
+import { CurrentUser, PaginationDto } from '../../common';
 import { CreateClientDto, UpdateClientDto } from './dto';
 
 @Injectable()
@@ -24,11 +24,12 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     this.logger.log('Database Connected');
   }
 
-  async create(createClientDto: CreateClientDto) {
+  async create(createClientDto: CreateClientDto, user: CurrentUser) {
+    const { businessId, id: userId } = user;
     const { email } = createClientDto;
 
     const existingClient = await this.client.findUnique({
-      where: { email },
+      where: { businessId_userId_email: { businessId, userId, email } },
     });
 
     if (existingClient) {
@@ -40,7 +41,7 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
 
     try {
       return await this.client.create({
-        data: createClientDto,
+        data: { ...createClientDto, businessId, userId },
       });
     } catch (error) {
       this.logger.error(error);
@@ -48,10 +49,13 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     }
   }
 
-  async findAll(paginationDto: PaginationDto) {
+  async findAll(paginationDto: PaginationDto, user: CurrentUser) {
+    const { businessId, id: userId } = user;
     const { page, limit, search } = paginationDto;
 
     const where = {
+      businessId,
+      userId,
       isActive: true,
       OR: search
         ? [
@@ -89,8 +93,9 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  async findOne(id: string) {
-    const cacheKey = `client:${id}`;
+  async findOne(id: string, user: CurrentUser) {
+    const { businessId, id: userId } = user;
+    const cacheKey = `client:${businessId}:${userId}:${id}`;
     const cachedClient = await this.cacheService.get(cacheKey);
 
     if (cachedClient) {
@@ -98,7 +103,7 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     }
 
     const client = await this.client.findFirst({
-      where: { id, isActive: true },
+      where: { id, businessId, userId, isActive: true },
     });
 
     if (!client) {
@@ -113,12 +118,17 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     return client;
   }
 
-  async update(id: string, updateClientDto: UpdateClientDto) {
-    const cacheKey = `client:${id}`;
-    await this.findOne(id);
+  async update(
+    id: string,
+    updateClientDto: UpdateClientDto,
+    user: CurrentUser,
+  ) {
+    const { businessId, id: userId } = user;
+    const cacheKey = `client:${businessId}:${userId}:${id}`;
+    await this.findOne(id, user);
 
     const client = await this.client.update({
-      where: { id },
+      where: { id, businessId, userId },
       data: updateClientDto,
     });
 
@@ -127,12 +137,13 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     return client;
   }
 
-  async remove(id: string) {
-    const cacheKey = `client:${id}`;
-    await this.findOne(id);
+  async remove(id: string, user: CurrentUser) {
+    const { businessId, id: userId } = user;
+    const cacheKey = `client:${businessId}:${userId}:${id}`;
+    await this.findOne(id, user);
 
     const deleted = await this.client.update({
-      where: { id },
+      where: { id, businessId, userId },
       data: { isActive: false },
     });
 

@@ -12,7 +12,7 @@ import {
 
 import { InventoryService } from './inventory.service';
 
-import { AuthGuard, PaginationDto } from '../../common';
+import { AuthGuard, CurrentUser, GetUser, PaginationDto } from '../../common';
 import { CreateInventoryDto, UpdateInventoryDto } from './dto';
 
 @Controller('inventory')
@@ -21,8 +21,14 @@ export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
   @Post()
-  createInventory(@Body() createInventoryDto: CreateInventoryDto) {
-    return this.inventoryService.createInventory(createInventoryDto);
+  createInventory(
+    @GetUser() user: CurrentUser,
+    @Body() createInventoryDto: CreateInventoryDto,
+  ) {
+    return this.inventoryService.createInventory(
+      createInventoryDto,
+      user.businessId,
+    );
   }
 
   @Get()
@@ -37,10 +43,15 @@ export class InventoryController {
 
   @Patch(':id')
   updateInventory(
+    @GetUser() user: CurrentUser,
     @Param('id') id: string,
     @Body() updateInventoryDto: UpdateInventoryDto,
   ) {
-    return this.inventoryService.updateInventory(id, updateInventoryDto);
+    return this.inventoryService.updateInventory(
+      id,
+      updateInventoryDto,
+      user.businessId,
+    );
   }
 
   @Delete(':id')

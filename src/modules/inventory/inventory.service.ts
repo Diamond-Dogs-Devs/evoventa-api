@@ -30,7 +30,10 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     this.logger.log('Database Connected');
   }
 
-  async createInventory(createInventoryDto: CreateInventoryDto) {
+  async createInventory(
+    createInventoryDto: CreateInventoryDto,
+    businessId: string,
+  ) {
     const { code, name, description, items } = createInventoryDto;
 
     const existingCode = await this.inventory.findUnique({
@@ -57,7 +60,10 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
 
     const productIds = items.map((item) => item.productId);
 
-    const products = await this.productsService.validateProducts(productIds);
+    const products = await this.productsService.validateProducts(
+      productIds,
+      businessId,
+    );
 
     const notFound = items.filter(
       (item) => !products.some((product) => product.id === item.productId),
@@ -193,7 +199,11 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     return inventory;
   }
 
-  async updateInventory(id: string, updateInventoryDto: UpdateInventoryDto) {
+  async updateInventory(
+    id: string,
+    updateInventoryDto: UpdateInventoryDto,
+    businessId: string,
+  ) {
     const cacheKey = `inventory:${id}`;
 
     await this.findOne(id);
@@ -214,7 +224,7 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
 
       const productIds = items.map((item) => item.productId);
 
-      await this.productsService.validateProducts(productIds);
+      await this.productsService.validateProducts(productIds, businessId);
     }
 
     await this.inventory.update({

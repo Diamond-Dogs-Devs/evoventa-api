@@ -3,7 +3,8 @@ import { Role } from '@prisma/client';
 
 import { AuthService } from './auth.service';
 
-import { AuthGuard, GetToken, Roles, RolesGuard } from '../../common';
+import { AuthGuard, GetToken, GetUser, Roles, RolesGuard } from '../../common';
+import type { CurrentUser } from '../../common';
 import { LoginUserDto, RegisterUserDto } from './dto';
 import type { Response } from 'express';
 import { userAuthCookieOptions } from '../../common/security/user-auth-cookie';
@@ -14,8 +15,11 @@ export class AuthController {
   @Post('register')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(Role.ADMIN)
-  registerUser(@Body() registerUserDto: RegisterUserDto) {
-    return this.authService.registerUser(registerUserDto);
+  registerUser(
+    @Body() registerUserDto: RegisterUserDto,
+    @GetUser() user: CurrentUser,
+  ) {
+    return this.authService.registerUser(registerUserDto, user.businessId);
   }
 
   @Post('login')
@@ -24,10 +28,17 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const data = await this.authService.loginUser(loginUserDto);
-    response
-      .status(200)
-      .cookie('access_token', data.token, userAuthCookieOptions);
+    response.status(200);
+    if (data.user) {
+      response.cookie('access_token', data.token, userAuthCookieOptions);
+    }
     return data;
+  }
+
+  @Post('verifyBusinessRegistration')
+  async verifyBusinessRegistration(@GetToken() token: string | undefined) {
+    await this.authService.verifyBusinessRegistrationToken(token);
+    return { valid: true };
   }
 
   @UseGuards(AuthGuard)
