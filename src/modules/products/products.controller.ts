@@ -3,16 +3,24 @@ import {
   Controller,
   Delete,
   Get,
+  HttpStatus,
   Param,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { ProductsService } from './products.service';
 
-import { AuthGuard, PaginationDto } from '../../common';
+import {
+  AuthGuard,
+  GetUser,
+  PaginationDto,
+  type CurrentUser,
+} from '../../common';
 import { CreateProductDto, UpdateProductDto } from './dto';
 
 @Controller('products')
@@ -21,34 +29,50 @@ export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Post()
-  createProduct(@Body() createProductDto: CreateProductDto) {
-    return this.productsService.create(createProductDto);
+  createProduct(
+    @GetUser() user: CurrentUser,
+    @Body() createProductDto: CreateProductDto,
+  ) {
+    return this.productsService.create(createProductDto, user.businessId);
   }
 
   @Get('brands')
-  findBrands(@Query('search') search?: string) {
-    return this.productsService.findBrands(search);
+  findBrands(@GetUser() user: CurrentUser, @Query('search') search?: string) {
+    return this.productsService.findBrands(user.businessId, search);
   }
 
   @Get()
-  findAllProducts(@Query() paginationDto: PaginationDto) {
-    return this.productsService.findAll(paginationDto);
+  async findAllProducts(
+    @GetUser() user: CurrentUser,
+    @Query() paginationDto: PaginationDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.productsService.findAll(
+      paginationDto,
+      user.businessId,
+    );
+    if (result.data.length === 0) {
+      response.status(HttpStatus.NO_CONTENT);
+      return;
+    }
+    return result;
   }
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.productsService.findOne(id);
+  findOne(@GetUser() user: CurrentUser, @Param('id') id: string) {
+    return this.productsService.findOne(id, user.businessId);
   }
 
   @Delete(':id')
-  deleteProduct(@Param('id') id: string) {
-    return this.productsService.remove(id);
+  deleteProduct(@GetUser() user: CurrentUser, @Param('id') id: string) {
+    return this.productsService.remove(id, user.businessId);
   }
 
   @Patch(':id')
   updateProduct(
+    @GetUser() user: CurrentUser,
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
   ) {
-    return this.productsService.update(id, updateProductDto);
+    return this.productsService.update(id, updateProductDto, user.businessId);
   }
 }

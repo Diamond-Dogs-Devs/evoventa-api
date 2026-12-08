@@ -6,7 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { ProductsService } from '../products/products.service';
 
 import { PaginationDto } from '../../common';
@@ -30,11 +30,14 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     this.logger.log('Database Connected');
   }
 
-  async createInventory(createInventoryDto: CreateInventoryDto) {
+  async createInventory(
+    createInventoryDto: CreateInventoryDto,
+    businessId: string,
+  ) {
     const { code, name, description, items } = createInventoryDto;
 
     const existingCode = await this.inventory.findUnique({
-      where: { code },
+      where: { businessId_code: { businessId, code } },
     });
 
     if (existingCode) {
@@ -57,7 +60,10 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
 
     const productIds = items.map((item) => item.productId);
 
-    const products = await this.productsService.validateProducts(productIds);
+    const products = await this.productsService.validateProducts(
+      productIds,
+      businessId,
+    );
 
     const notFound = items.filter(
       (item) => !products.some((product) => product.id === item.productId),
@@ -73,6 +79,7 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     try {
       const inventory = await this.inventory.create({
         data: {
+          businessId,
           code,
           name,
           description,
@@ -118,10 +125,11 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     }
   }
 
-  async findAllInventories(paginationDto: PaginationDto) {
+  async findAllInventories(paginationDto: PaginationDto, businessId: string) {
     const { page, limit, search } = paginationDto;
 
     const where = {
+      businessId,
       isActive: true,
       OR: search
         ? [
@@ -162,8 +170,8 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  async findOne(id: string) {
-    const cacheKey = `inventory:${id}`;
+  async findOne(id: string, businessId: string) {
+    const cacheKey = `inventory:${businessId}:${id}`;
 
     const cachedInventory = await this.cacheService.get(cacheKey);
 
@@ -174,6 +182,7 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     const inventory = await this.inventory.findFirst({
       where: {
         id,
+        businessId,
         isActive: true,
       },
       include: {
@@ -193,12 +202,12 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
     return inventory;
   }
 
-  async updateInventory(id: string, updateInventoryDto: UpdateInventoryDto) {
-    const cacheKey = `inventory:${id}`;
-
-    await this.findOne(id);
-
-    const { items, ...data } = updateInventoryDto;
+  async updateInventory(
+    id: string,
+    updateInventoryDto: UpdateInventoryDto,
+    businessId: string,
+  ) {
+    const { code, name, description, items } = updateInventoryDto;
 
     if (items?.length) {
       const invalidItems = items.filter(
@@ -214,91 +223,68 @@ export class InventoryService extends PrismaClient implements OnModuleInit {
 
       const productIds = items.map((item) => item.productId);
 
-      await this.productsService.validateProducts(productIds);
+      await this.productsService.validateProducts(productIds, businessId);
     }
 
-    await this.inventory.update({
-      where: { id },
-      data,
-    });
-
-    if (!items) {
-      const updated = await this.inventory.findUnique({
-        where: { id },
+    const updated = await this.inventory
+      .update({
+        where: { id, businessId, isActive: true },
+        data: {
+          code,
+          name,
+          description,
+          InventoryItem: items
+            ? {
+                deleteMany: {
+                  productId: { notIn: items.map((item) => item.productId) },
+                },
+                upsert: items.map(({ productId, ...stock }) => ({
+                  where: {
+                    productId_inventoryId: { productId, inventoryId: id },
+                  },
+                  update: stock,
+                  create: { productId, ...stock },
+                })),
+              }
+            : undefined,
+        },
         include: {
           InventoryItem: true,
         },
-      });
+      })
+      .catch((error: unknown) => this.handleWriteError(error, id));
 
-      await this.cacheService.del(cacheKey);
-
-      return updated;
-    }
-
-    const incomingIds = items.map((item) => item.productId);
-
-    await this.inventoryItem.deleteMany({
-      where: {
-        inventoryId: id,
-        productId: {
-          notIn: incomingIds,
-        },
-      },
-    });
-
-    await Promise.all(
-      items.map((item) =>
-        this.inventoryItem.upsert({
-          where: {
-            productId_inventoryId: {
-              productId: item.productId,
-              inventoryId: id,
-            },
-          },
-
-          update: {
-            quantity: item.quantity,
-            lowStock: item.lowStock,
-            criticalStock: item.criticalStock,
-          },
-
-          create: {
-            inventoryId: id,
-            productId: item.productId,
-            quantity: item.quantity,
-            lowStock: item.lowStock,
-            criticalStock: item.criticalStock,
-          },
-        }),
-      ),
-    );
-
-    const updated = await this.inventory.findUnique({
-      where: { id },
-      include: {
-        InventoryItem: true,
-      },
-    });
-
-    await this.cacheService.del(cacheKey);
+    await this.cacheService.del(`inventory:${businessId}:${id}`);
 
     return updated;
   }
 
-  async deleteInventory(id: string) {
-    const cacheKey = `inventory:${id}`;
+  async deleteInventory(id: string, businessId: string) {
+    const deleted = await this.inventory
+      .update({
+        where: { id, businessId, isActive: true },
+        data: {
+          isActive: false,
+        },
+      })
+      .catch((error: unknown) => this.handleWriteError(error, id));
 
-    await this.findOne(id);
-
-    const deleted = await this.inventory.update({
-      where: { id },
-      data: {
-        isActive: false,
-      },
-    });
-
-    await this.cacheService.del(cacheKey);
+    await this.cacheService.del(`inventory:${businessId}:${id}`);
 
     return deleted;
+  }
+
+  private handleWriteError(error: unknown, id: string): never {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2025'
+    ) {
+      throw new HttpException(
+        `Inventory with id ${id} not found`,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    throw error;
   }
 }

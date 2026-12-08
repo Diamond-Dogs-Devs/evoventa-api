@@ -42,6 +42,7 @@ export function isServerSideOnboardingRequest(
     !origin &&
     (path === '/api/businesses' ||
       path.startsWith('/api/businesses/') ||
-      path === '/api/users/onboarding')
+      path === '/api/users/onboarding' ||
+      path === '/api/auth/verifyBusinessRegistration')
   );
 }

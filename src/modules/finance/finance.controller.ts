@@ -1,4 +1,4 @@
-import { AuthGuard } from '@/common';
+import { AuthGuard, CurrentUser, GetUser } from '@/common';
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { FinancialService } from './finance.service';
 
@@ -9,19 +9,22 @@ export class FinancialController {
 
   @Get('paid-orders')
   async getPaidOrders(
+    @GetUser() user: CurrentUser,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    return this.financialService.getPaidOrders(startDate, endDate);
+    return this.financialService.getPaidOrders(user, startDate, endDate);
   }
 
   @Get('projection/sales')
   async getProjectSales(
+    @GetUser() user: CurrentUser,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('monthsToProject') monthsToProject?: string,
   ) {
     return this.financialService.projectSales(
+      user,
       startDate,
       endDate,
       monthsToProject ? Number(monthsToProject) : 1,
@@ -30,11 +33,13 @@ export class FinancialController {
 
   @Get('projection/revenue')
   async getRevenue(
+    @GetUser() user: CurrentUser,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('monthsToProject') monthsToProject?: string,
   ) {
     return this.financialService.projectRevenue(
+      user,
       startDate,
       endDate,
       monthsToProject ? Number(monthsToProject) : 1,

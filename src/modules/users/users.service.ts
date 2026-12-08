@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 
 import * as bcrypt from 'bcrypt';
-import { PrismaClient, Role, User } from '@prisma/client';
+import { Prisma, PrismaClient, Role } from '@prisma/client';
 
 import { PaginationDto } from '../../common';
 import { CreateUserDto, UpdateUserDto } from './dto';
@@ -35,7 +35,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     this.logger.log('Database Connected');
   }
 
-  async create(createUserDto: CreateUserDto) {
+  async create(createUserDto: CreateUserDto, businessId: string) {
     try {
       const { employeeNumber, password, ...rest } = createUserDto;
 
@@ -51,7 +51,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
       }
 
       const existingEmployee = await this.user.findUnique({
-        where: { employeeNumber },
+        where: { businessId_employeeNumber: { businessId, employeeNumber } },
       });
 
       if (existingEmployee) {
@@ -64,6 +64,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
       const user = await this.user.create({
         data: {
           ...rest,
+          businessId,
           employeeNumber,
           password: bcrypt.hashSync(password, 10),
         },
@@ -100,12 +101,16 @@ export class UsersService extends PrismaClient implements OnModuleInit {
       throw new ForbiddenException('Prospect identity does not match');
     }
 
-    const businessCount = await this.business.count({ where: { prospectId } });
-    if (businessCount === 0) {
+    const business = await this.business.findFirst({
+      where: { prospectId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    if (!business) {
       throw new ForbiddenException('Business registration required');
     }
 
-    const user = await this.create({ ...dto, role: Role.ADMIN });
+    const user = await this.create({ ...dto, role: Role.ADMIN }, business.id);
     return {
       user,
       access_token: await this.authService.signJWT({
@@ -113,13 +118,14 @@ export class UsersService extends PrismaClient implements OnModuleInit {
         email: user.email,
         name: user.name,
         role: user.role,
+        businessId: business.id,
       }),
     };
   }
 
-  async findByEmail(email: string) {
+  async findByEmail(email: string, businessId: string) {
     const user = await this.user.findUnique({
-      where: { email },
+      where: { email, businessId },
       select: userSelect,
     });
 
@@ -130,10 +136,11 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     return user;
   }
 
-  async findAll(paginationDto: PaginationDto) {
+  async findAll(paginationDto: PaginationDto, businessId: string) {
     const { page, limit, search } = paginationDto;
 
     const where = {
+      businessId,
       isActive: true,
       OR: search
         ? [
@@ -163,6 +170,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
         skip: (page - 1) * limit,
         take: limit,
         where,
+        select: userSelect,
       }),
       meta: {
         total: totalPages,
@@ -172,9 +180,12 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  async findOne(id: string): Promise<User> {
-    const cacheKey = `user:${id}`;
-    const cachedUser = await this.cacheService.get<User>(cacheKey);
+  async findOne(id: string, businessId: string) {
+    const cacheKey = `user:${businessId}:${id}`;
+    const cachedUser =
+      await this.cacheService.get<
+        Prisma.UserGetPayload<{ select: typeof userSelect }>
+      >(cacheKey);
 
     if (cachedUser) {
       return cachedUser;
@@ -183,6 +194,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     const user = await this.user.findFirst({
       where: {
         id,
+        businessId,
         isActive: true,
       },
       select: userSelect,
@@ -200,9 +212,9 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     return user;
   }
 
-  async update(id: string, updateUserDto: UpdateUserDto) {
-    const cacheKey = `user:${id}`;
-    const user = await this.findOne(id);
+  async update(id: string, updateUserDto: UpdateUserDto, businessId: string) {
+    const cacheKey = `user:${businessId}:${id}`;
+    const user = await this.findOne(id, businessId);
 
     const oldImagePublicId = user.imagePublicId;
     const newImagePublicId = updateUserDto.imagePublicId;
@@ -219,7 +231,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     }
 
     const updatedUser = await this.user.update({
-      where: { id },
+      where: { id, businessId },
       data: updateUserDto,
       select: userSelect,
     });
@@ -229,9 +241,9 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     return updatedUser;
   }
 
-  async remove(id: string) {
-    const cacheKey = `user:${id}`;
-    const user = await this.findOne(id);
+  async remove(id: string, businessId: string) {
+    const cacheKey = `user:${businessId}:${id}`;
+    const user = await this.findOne(id, businessId);
 
     if (user.imagePublicId) {
       try {
@@ -242,12 +254,13 @@ export class UsersService extends PrismaClient implements OnModuleInit {
     }
 
     const deleted = await this.user.update({
-      where: { id },
+      where: { id, businessId },
       data: {
         isActive: false,
         imageUrl: null,
         imagePublicId: null,
       },
+      select: userSelect,
     });
 
     await this.cacheService.del(cacheKey);

@@ -5,6 +5,7 @@ import {
   ProductStatus,
   Role,
 } from '@prisma/client';
+import { hashSync } from 'bcrypt';
 import { seedBusiness } from './business.seed';
 
 const prisma = new PrismaClient();
@@ -15,23 +16,25 @@ function createDate(year: number, month: number, day = 15): Date {
 
 async function main() {
   console.log('🌱 Seeding database...');
-  await seedBusiness(prisma);
+  const { id: businessId } = await seedBusiness(prisma);
 
   // =========================================================
   // USER
   // =========================================================
 
+  const password = hashSync('password', 10);
   const user = await prisma.user.upsert({
     where: {
       email: 'admin@test.com',
     },
-    update: {},
+    update: { businessId, password },
     create: {
       employeeNumber: 'EMP-001',
       email: 'admin@test.com',
       name: 'Admin Test',
       telephone: '5512345678',
-      password: 'password',
+      password,
+      businessId,
       role: Role.ADMIN,
     },
   });
@@ -42,10 +45,16 @@ async function main() {
 
   const client1 = await prisma.client.upsert({
     where: {
-      email: 'cliente1@test.com',
+      businessId_userId_email: {
+        businessId,
+        userId: user.id,
+        email: 'cliente1@test.com',
+      },
     },
     update: {},
     create: {
+      businessId,
+      userId: user.id,
       email: 'cliente1@test.com',
       name: 'Cliente Uno',
       telephone: '5511111111',
@@ -56,10 +65,16 @@ async function main() {
 
   const client2 = await prisma.client.upsert({
     where: {
-      email: 'cliente2@test.com',
+      businessId_userId_email: {
+        businessId,
+        userId: user.id,
+        email: 'cliente2@test.com',
+      },
     },
     update: {},
     create: {
+      businessId,
+      userId: user.id,
       email: 'cliente2@test.com',
       name: 'Cliente Dos',
       telephone: '5522222222',
@@ -74,10 +89,11 @@ async function main() {
 
   const product1 = await prisma.product.upsert({
     where: {
-      barcode: '750000000001',
+      businessId_barcode: { businessId, barcode: '750000000001' },
     },
     update: {},
     create: {
+      businessId,
       barcode: '750000000001',
       sku: 'SKU-001',
       name: 'Producto A',
@@ -91,10 +107,11 @@ async function main() {
 
   const product2 = await prisma.product.upsert({
     where: {
-      barcode: '750000000002',
+      businessId_barcode: { businessId, barcode: '750000000002' },
     },
     update: {},
     create: {
+      businessId,
       barcode: '750000000002',
       sku: 'SKU-002',
       name: 'Producto B',
@@ -106,6 +123,15 @@ async function main() {
     },
   });
 
+  await prisma.brand.createMany({
+    data: [product1, product2].map(({ brand }) => ({
+      businessId,
+      name: brand,
+      normalizedName: brand.toLowerCase(),
+    })),
+    skipDuplicates: true,
+  });
+
   // =========================================================
   // CLEAN TEST ORDERS
   // =========================================================
@@ -113,6 +139,8 @@ async function main() {
   await prisma.$transaction(async (tx) => {
     const testOrders = await tx.order.findMany({
       where: {
+        businessId,
+        userId: user.id,
         orderNumber: {
           startsWith: 'TEST-',
         },
@@ -181,6 +209,7 @@ async function main() {
         clientId: params.clientId ?? client1.id,
 
         userId: user.id,
+        businessId,
 
         createdAt: params.date,
 
@@ -408,6 +437,7 @@ async function main() {
       clientId: client2.id,
 
       userId: user.id,
+      businessId,
 
       createdAt: createDate(2026, 9, 20),
 
@@ -449,6 +479,7 @@ async function main() {
       clientId: client2.id,
 
       userId: user.id,
+      businessId,
 
       createdAt: createDate(2026, 9, 21),
 
@@ -474,6 +505,8 @@ async function main() {
 
   const totalPaid = await prisma.order.count({
     where: {
+      businessId,
+      userId: user.id,
       orderNumber: {
         startsWith: 'TEST-',
       },

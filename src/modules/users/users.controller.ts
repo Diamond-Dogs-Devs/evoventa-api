@@ -11,7 +11,7 @@ import {
 
 import { UsersService } from './users.service';
 
-import { AuthGuard, PaginationDto } from '../../common';
+import { AuthGuard, CurrentUser, GetUser, PaginationDto } from '../../common';
 
 import { UpdateUserDto } from './dto';
 
@@ -25,29 +25,33 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get('email/:email')
-  findByEmail(@Param('email') email: string) {
-    return this.usersService.findByEmail(email);
+  findByEmail(@GetUser() user: CurrentUser, @Param('email') email: string) {
+    return this.usersService.findByEmail(email, user.businessId);
   }
 
   @Get()
-  findAll(@Query() paginationDto: PaginationDto) {
-    return this.usersService.findAll(paginationDto);
+  findAll(@GetUser() user: CurrentUser, @Query() paginationDto: PaginationDto) {
+    return this.usersService.findAll(paginationDto, user.businessId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.usersService.findOne(id);
+  findOne(@GetUser() user: CurrentUser, @Param('id') id: string) {
+    return this.usersService.findOne(id, user.businessId);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.usersService.update(id, updateUserDto);
+  update(
+    @GetUser() user: CurrentUser,
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
+    return this.usersService.update(id, updateUserDto, user.businessId);
   }
 
   @Delete(':id')
   @UseGuards(RolesGuard)
   @Roles(Role.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.usersService.remove(id);
+  remove(@GetUser() user: CurrentUser, @Param('id') id: string) {
+    return this.usersService.remove(id, user.businessId);
   }
 }

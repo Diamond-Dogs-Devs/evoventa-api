@@ -30,7 +30,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     this.logger.log('Database connected');
   }
 
-  async create(createProductDto: CreateProductDto) {
+  async create(createProductDto: CreateProductDto, businessId: string) {
     try {
       const { barcode, sku } = createProductDto;
       const brand =
@@ -40,7 +40,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
 
       if (barcode) {
         const existingBarcode = await this.product.findUnique({
-          where: { barcode },
+          where: { businessId_barcode: { businessId, barcode } },
         });
 
         if (existingBarcode) {
@@ -53,7 +53,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
 
       if (sku) {
         const existingSku = await this.product.findUnique({
-          where: { sku },
+          where: { businessId_sku: { businessId, sku } },
         });
 
         if (existingSku) {
@@ -66,10 +66,14 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
 
       const product = await this.$transaction(async (transaction) => {
         const product = await transaction.product.create({
-          data: { ...createProductDto, ...(brand !== undefined && { brand }) },
+          data: {
+            ...createProductDto,
+            businessId,
+            ...(brand !== undefined && { brand }),
+          },
         });
 
-        await this.addBrandToCatalog(transaction, product.brand);
+        await this.addBrandToCatalog(transaction, businessId, product.brand);
         return product;
       });
 
@@ -95,10 +99,11 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     }
   }
 
-  async findAll(paginationDto: PaginationDto) {
+  async findAll(paginationDto: PaginationDto, businessId: string) {
     const { page, limit, search } = paginationDto;
 
     const where = {
+      businessId,
       isActive: true,
       OR: search
         ? [
@@ -150,16 +155,14 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     };
   }
 
-  async findBrands(search?: string) {
+  async findBrands(businessId: string, search?: string) {
     return this.brand.findMany({
-      where: search
-        ? {
-            name: {
-              contains: search.trim(),
-              mode: 'insensitive',
-            },
-          }
-        : undefined,
+      where: {
+        businessId,
+        name: search
+          ? { contains: search.trim(), mode: 'insensitive' }
+          : undefined,
+      },
       orderBy: { name: 'asc' },
       take: 10,
       select: {
@@ -169,8 +172,8 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     });
   }
 
-  async findOne(id: string): Promise<Product> {
-    const cacheKey = `product:${id}`;
+  async findOne(id: string, businessId: string): Promise<Product> {
+    const cacheKey = `product:${businessId}:${id}`;
     const cachedProduct = await this.cacheService.get<Product>(cacheKey);
 
     if (cachedProduct) {
@@ -180,6 +183,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     const product = await this.product.findFirst({
       where: {
         id,
+        businessId,
         isActive: true,
       },
     });
@@ -196,9 +200,13 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     return product;
   }
 
-  async update(id: string, updateProductDto: UpdateProductDto) {
-    const cacheKey = `product:${id}`;
-    const product = await this.findOne(id);
+  async update(
+    id: string,
+    updateProductDto: UpdateProductDto,
+    businessId: string,
+  ) {
+    const cacheKey = `product:${businessId}:${id}`;
+    const product = await this.findOne(id, businessId);
     const brand =
       updateProductDto.brand === undefined
         ? undefined
@@ -220,11 +228,11 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
 
     const updated = await this.$transaction(async (transaction) => {
       if (brand !== undefined) {
-        await this.addBrandToCatalog(transaction, brand);
+        await this.addBrandToCatalog(transaction, businessId, brand);
       }
 
       return transaction.product.update({
-        where: { id },
+        where: { id, businessId },
         data: { ...updateProductDto, ...(brand !== undefined && { brand }) },
       });
     });
@@ -234,9 +242,9 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     return updated;
   }
 
-  async remove(id: string) {
-    const cacheKey = `product:${id}`;
-    const product = await this.findOne(id);
+  async remove(id: string, businessId: string) {
+    const cacheKey = `product:${businessId}:${id}`;
+    const product = await this.findOne(id, businessId);
 
     if (product.imagePublicId) {
       try {
@@ -247,7 +255,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     }
 
     const deleted = await this.product.update({
-      where: { id },
+      where: { id, businessId },
       data: {
         isActive: false,
         imageUrl: null,
@@ -260,7 +268,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     return deleted;
   }
 
-  async validateProducts(ids: string[]) {
+  async validateProducts(ids: string[], businessId: string) {
     ids = Array.from(new Set(ids));
 
     const products = await this.product.findMany({
@@ -268,6 +276,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
         id: {
           in: ids,
         },
+        businessId,
         isActive: true,
       },
     });
@@ -284,10 +293,11 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
 
   private async addBrandToCatalog(
     transaction: Prisma.TransactionClient,
+    businessId: string,
     name: string,
   ) {
     await transaction.brand.createMany({
-      data: [{ name, normalizedName: name.toLowerCase() }],
+      data: [{ businessId, name, normalizedName: name.toLowerCase() }],
       skipDuplicates: true,
     });
   }

@@ -20,19 +20,25 @@ enum Role {
 }
 
 model User {
-  id             String  @id @default(uuid())
-  employeeNumber String?  @unique
-  email          String  @unique
+  businessId     String?
+  business       Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id             String    @id @default(uuid())
+  employeeNumber String?
+  email          String    @unique
   name           String
   telephone      String
   password       String
-  role           Role    @default(USER)
+  role           Role      @default(USER)
   imageUrl       String?
   imagePublicId  String?
 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  clients Client[]
+
+  @@unique([businessId, employeeNumber])
 }
 
 //PRODUCT
@@ -43,9 +49,11 @@ enum ProductStatus {
 }
 
 model Product {
-  id            String  @id @default(uuid())
-  barcode       String  @unique
-  sku           String? @unique
+  businessId    String?
+  business      Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id            String    @id @default(uuid())
+  barcode       String
+  sku           String?
   imageUrl      String?
   imagePublicId String?
 
@@ -63,35 +71,50 @@ model Product {
 
   OrderItem OrderItem[]
 
+  @@unique([businessId, barcode])
+  @@unique([businessId, sku])
   @@index([status])
   @@index([isActive])
 }
 
 model Brand {
-  id             String   @id @default(uuid())
+  businessId     String?
+  business       Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id             String    @id @default(uuid())
   name           String
-  normalizedName String   @unique
-  createdAt      DateTime @default(now())
+  normalizedName String
+  createdAt      DateTime  @default(now())
+
+  @@unique([businessId, normalizedName])
 }
 
 //CLIENT
 model Client {
-  id        String @id @default(uuid())
-  email     String @unique
-  name      String
-  telephone String
-  address   String
-  rfc       String
+  businessId String?
+  business   Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id         String    @id @default(uuid())
+  email      String
+  name       String
+  telephone  String
+  address    String
+  rfc        String
 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, userId, email])
 }
 
 //INVENTORY
 model Inventory {
+  businessId    String?
+  business      Business?       @relation(fields: [businessId], references: [id], onDelete: Restrict)
   id            String          @id @default(uuid())
-  code          String          @unique
+  code          String
   name          String
   description   String
   InventoryItem InventoryItem[]
@@ -99,7 +122,8 @@ model Inventory {
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
-  @@index([isActive])
+  @@unique([businessId, code])
+  @@index([businessId, isActive])
 }
 
 model InventoryItem {
@@ -131,8 +155,10 @@ enum OrderStatus {
 }
 
 model Order {
-  id          String @id @default(uuid())
-  orderNumber String @unique
+  businessId  String?
+  business    Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id          String    @id @default(uuid())
+  orderNumber String
   totalAmount Float
   totalItems  Int
 
@@ -147,10 +173,12 @@ model Order {
   updatedAt DateTime @updatedAt
 
   OrderItem OrderItem[]
+
+  @@unique([businessId, userId, orderNumber])
 }
 
 model OrderItem {
-  id        String @id @default(uuid())
+  id        String  @id @default(uuid())
   productId String
   product   Product @relation(fields: [productId], references: [id])
   quantity  Int

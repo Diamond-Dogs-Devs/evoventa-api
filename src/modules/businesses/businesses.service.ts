@@ -1,10 +1,18 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
-import { Prisma, PrismaClient } from '@prisma/client';
+import {
+  Prisma,
+  PrismaClient,
+  RegistrationStatus,
+  RegistrationStep,
+} from '@prisma/client';
+import { userSelect } from '../users/prisma/user.select';
+import type { BusinessRegistrationUser } from './guards/business-creation.guard';
 import { PaginationDto } from '../../common';
 import { CreateBusinessDto } from './dto/create-business.dto';
 import { UpdateBusinessDto } from './dto/update-business.dto';
@@ -28,6 +36,53 @@ export class BusinessesService extends PrismaClient implements OnModuleInit {
   async create(prospectId: string, dto: CreateBusinessDto) {
     await this.ensureProspectExists(prospectId);
     return this.business.create({ data: { ...dto, prospectId } });
+  }
+
+  async completeRegistration(
+    user: BusinessRegistrationUser,
+    dto: CreateBusinessDto,
+  ) {
+    return this.$transaction(async (tx) => {
+      const prospect = await tx.prospect.upsert({
+        where: { email: user.email },
+        update: {},
+        create: {
+          email: user.email,
+          name: user.name,
+          telephone: user.telephone,
+          registrationStatus: RegistrationStatus.COMPLETED,
+          currentStep: RegistrationStep.COMPLETED,
+          completedAt: new Date(),
+        },
+      });
+
+      const business = await tx.business.create({
+        data: { ...dto, prospectId: prospect.id },
+      });
+      const updated = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          email: user.email,
+          isActive: true,
+          businessId: null,
+        },
+        data: { businessId: business.id },
+      });
+
+      if (updated.count !== 1) {
+        throw new ConflictException(
+          'Business registration is no longer pending',
+        );
+      }
+
+      return {
+        business,
+        user: await tx.user.findUniqueOrThrow({
+          where: { id: user.id },
+          select: userSelect,
+        }),
+      };
+    });
   }
 
   async findAll(prospectId: string, { page, limit, search }: PaginationDto) {
