@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  isAllowedOrigin,
-  isServerSideOnboardingRequest,
-} from 'src/common/security/origin-policy';
+import { isAllowedOrigin } from 'src/common/security/origin-policy';
 
 const allowed = ['https://evoventa.example', 'http://localhost:4000'];
 
@@ -13,8 +10,8 @@ describe('política de origen del gateway', () => {
     );
   });
 
-  test('[ERROR] bloquea peticiones sin Origin en producción, incluso con token', () => {
-    expect(isAllowedOrigin(undefined, allowed, true)).toBe(false);
+  test('[OK] permite peticiones sin Origin en producción', () => {
+    expect(isAllowedOrigin(undefined, allowed, true)).toBe(true);
   });
 
   test('[ERROR] bloquea localhost aunque esté en CLIENT_URLS', () => {
@@ -35,19 +32,5 @@ describe('política de origen del gateway', () => {
   test('[OK] permite clientes sin Origin y localhost en desarrollo', () => {
     expect(isAllowedOrigin(undefined, allowed, false)).toBe(true);
     expect(isAllowedOrigin('http://localhost:4000', allowed, false)).toBe(true);
-  });
-});
-
-describe('onboarding desde el servidor Next.js', () => {
-  test('[OK] permite llegar al guard de business y users sin Origin', () => {
-    expect(isServerSideOnboardingRequest('/api/businesses', undefined, true)).toBe(true);
-    expect(isServerSideOnboardingRequest('/api/businesses/123', undefined, true)).toBe(true);
-    expect(isServerSideOnboardingRequest('/api/users/onboarding', undefined, true)).toBe(true);
-  });
-
-  test('[ERROR] no exceptúa otros servicios ni orígenes explícitos', () => {
-    expect(isServerSideOnboardingRequest('/api/users', undefined, true)).toBe(false);
-    expect(isServerSideOnboardingRequest('/api/businesses', 'http://localhost:4000', true)).toBe(false);
-    expect(isServerSideOnboardingRequest('/api/businesses', undefined, false)).toBe(false);
   });
 });

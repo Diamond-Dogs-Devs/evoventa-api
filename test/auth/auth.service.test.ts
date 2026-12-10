@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { HttpException } from '@nestjs/common';
+import { ConsoleLogger, HttpException, Logger } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { hashSync } from 'bcrypt';
+import { appLogger, LogRecord } from 'src/common/logger';
 import { AuthService } from 'src/modules/auth/auth.service';
 
 const identity = { id: 'user-1', email: 'user@example.com', name: 'Ada' };
@@ -75,6 +76,53 @@ describe('AuthService.verifyToken', () => {
   });
 });
 
+describe('AuthService.verifyBusinessRegistrationToken', () => {
+  test('[OK] returns an active user without a business for a registration token', async () => {
+    const user = { ...identity, telephone: '5512345678' };
+    const findUnique = mock(async () => user);
+    const service = Object.assign(Object.create(AuthService.prototype), {
+      jwtService: {
+        verify: () => ({ sub: identity.id, type: 'business_registration' }),
+      },
+      user: { findUnique },
+    }) as AuthService;
+
+    await expect(
+      service.verifyBusinessRegistrationToken('registration-jwt'),
+    ).resolves.toEqual(user);
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: identity.id, isActive: true, businessId: null },
+      select: { id: true, name: true, email: true, telephone: true },
+    });
+  });
+
+  test('[ERROR] rejects a token with claims for another purpose', async () => {
+    const findUnique = mock(async () => identity);
+    const service = Object.assign(Object.create(AuthService.prototype), {
+      jwtService: { verify: () => ({ sub: identity.id, type: 'user' }) },
+      user: { findUnique },
+    }) as AuthService;
+
+    await expect(
+      service.verifyBusinessRegistrationToken('user-jwt'),
+    ).rejects.toThrow('Invalid business registration token');
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  test('[ERROR] rejects a registration token for an inactive or linked user', async () => {
+    const service = Object.assign(Object.create(AuthService.prototype), {
+      jwtService: {
+        verify: () => ({ sub: identity.id, type: 'business_registration' }),
+      },
+      user: { findUnique: async () => null },
+    }) as AuthService;
+
+    await expect(
+      service.verifyBusinessRegistrationToken('registration-jwt'),
+    ).rejects.toThrow('Invalid business registration token');
+  });
+});
+
 test('[OK] registers in the admin business and signs the new user token', async () => {
   const businessId = 'business-1';
   const dto = {
@@ -122,9 +170,11 @@ test('[OK] login signs a token with the active user business', async () => {
     password: hashSync(password, 4),
   };
   const sign = mock(() => 'user-jwt');
+  const logger = { log: mock(() => {}), error: mock(() => {}) };
   const service = Object.assign(Object.create(AuthService.prototype), {
     jwtService: { sign },
     user: { findUnique: async () => user },
+    logger,
   }) as AuthService;
 
   await expect(
@@ -136,9 +186,15 @@ test('[OK] login signs a token with the active user business', async () => {
   expect(sign).toHaveBeenCalledWith(
     expect.objectContaining({ businessId, id: user.id }),
   );
+  expect(logger.log).toHaveBeenCalledWith('Iniciando login');
+  expect(logger.error).not.toHaveBeenCalled();
   await expect(
     service.loginUser({ email: user.email, password: 'incorrect' }),
   ).rejects.toThrow('Invalid credentials');
+  expect(logger.error).toHaveBeenCalledWith(
+    'Error durante el login',
+    expect.stringContaining('Invalid credentials'),
+  );
 });
 
 describe('AuthService.loginUser without a business', () => {
@@ -152,11 +208,13 @@ describe('AuthService.loginUser without a business', () => {
 
   function setupLegacyLogin(isActive = true) {
     const sign = mock(() => 'business-registration-jwt');
+    const logger = { log: mock(() => {}), error: mock(() => {}) };
     const service = Object.assign(Object.create(AuthService.prototype), {
       jwtService: { sign },
       user: { findUnique: async () => ({ ...user, isActive }) },
+      logger,
     }) as AuthService;
-    return { service, sign };
+    return { service, sign, logger };
   }
 
   test('[OK] signals business registration after validating credentials', async () => {
@@ -187,5 +245,71 @@ describe('AuthService.loginUser without a business', () => {
       service.loginUser({ email: user.email, password }),
     ).rejects.toThrow('Invalid credentials');
     expect(sign).not.toHaveBeenCalled();
+  });
+
+  test('[ERROR] logs and rethrows a database failure', async () => {
+    const failure = new Error('Database unavailable');
+    const logger = { log: mock(() => {}), error: mock(() => {}) };
+    const service = Object.assign(Object.create(AuthService.prototype), {
+      user: { findUnique: async () => Promise.reject(failure) },
+      logger,
+    }) as AuthService;
+
+    await expect(
+      service.loginUser({ email: user.email, password }),
+    ).rejects.toBe(failure);
+    expect(logger.log).toHaveBeenCalledWith('Iniciando login');
+    expect(logger.error).toHaveBeenCalledWith(
+      'Error durante el login',
+      expect.stringContaining('Database unavailable'),
+    );
+  });
+
+  test('[ERROR] logs and rethrows an unknown failure', async () => {
+    const failure = { code: 'UNEXPECTED' };
+    const logger = { log: mock(() => {}), error: mock(() => {}) };
+    const service = Object.assign(Object.create(AuthService.prototype), {
+      user: { findUnique: async () => Promise.reject(failure) },
+      logger,
+    }) as AuthService;
+
+    await expect(
+      service.loginUser({ email: user.email, password }),
+    ).rejects.toBe(failure);
+    expect(logger.error).toHaveBeenCalledWith(
+      'Error durante el login',
+      'Unexpected login error',
+    );
+  });
+
+  test('[OK] sends login events through the common logger wrapper', async () => {
+    const records: LogRecord[] = [];
+    const unsubscribe = appLogger.subscribe((record) => records.push(record));
+    const service = Object.assign(Object.create(AuthService.prototype), {
+      user: { findUnique: async () => null },
+      logger: new Logger('Auth-Service'),
+    }) as AuthService;
+    Logger.overrideLogger(appLogger);
+
+    try {
+      await expect(
+        service.loginUser({ email: user.email, password }),
+      ).rejects.toThrow('Invalid credentials');
+      expect(records).toEqual([
+        expect.objectContaining({
+          level: 'log',
+          message: 'Iniciando login',
+          context: 'Auth-Service',
+        }),
+        expect.objectContaining({
+          level: 'error',
+          message: 'Error durante el login',
+          context: 'Auth-Service',
+        }),
+      ]);
+    } finally {
+      unsubscribe();
+      Logger.overrideLogger(new ConsoleLogger());
+    }
   });
 });
