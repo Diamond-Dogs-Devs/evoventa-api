@@ -4,7 +4,7 @@ export function isAllowedOrigin(
   production: boolean,
 ): boolean {
   if (!origin) {
-    return !production;
+    return true;
   }
 
   try {
@@ -30,19 +30,4 @@ export function isAllowedOrigin(
   } catch {
     return false;
   }
-}
-
-export function isServerSideOnboardingRequest(
-  path: string,
-  origin: string | undefined,
-  production: boolean,
-): boolean {
-  return (
-    production &&
-    !origin &&
-    (path === '/api/businesses' ||
-      path.startsWith('/api/businesses/') ||
-      path === '/api/users/onboarding' ||
-      path === '/api/auth/verifyBusinessRegistration')
-  );
 }

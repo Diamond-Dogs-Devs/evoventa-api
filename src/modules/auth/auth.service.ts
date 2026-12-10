@@ -107,36 +107,49 @@ export class AuthService extends PrismaClient {
 
   async loginUser(loginUserDto: LoginUserDto) {
     const { email, password } = loginUserDto;
+    try {
+      this.logger.log('Iniciando login');
 
-    const user = await this.user.findUnique({
-      where: { email },
-    });
+      const user = await this.user.findUnique({
+        where: { email },
+      });
 
-    if (!user?.isActive) {
-      throw new HttpException('Invalid credentials', HttpStatus.BAD_REQUEST);
+      if (!user?.isActive) {
+        throw new HttpException('Invalid credentials', HttpStatus.BAD_REQUEST);
+      }
+
+      const isValid = bcrypt.compareSync(password, user.password);
+
+      if (!isValid) {
+        throw new HttpException('Invalid credentials', HttpStatus.BAD_REQUEST);
+      }
+
+      const { password: _, ...rest } = user;
+
+      if (!user.businessId) {
+        const token = this.jwtService.sign(
+          { sub: user.id, type: 'business_registration' },
+          { expiresIn: '15m' },
+        );
+        return { requiresBusinessRegistration: true, token } as const;
+      }
+
+      const token = await this.signJWT({
+        ...rest,
+        businessId: user.businessId,
+      });
+
+      return {
+        user: rest,
+        token,
+      };
+    } catch (error: unknown) {
+      const details =
+        error instanceof Error
+          ? (error.stack ?? error.message)
+          : 'Unexpected login error';
+      this.logger.error(`Error durante el login - ${email}`, details);
+      throw error;
     }
-
-    const isValid = bcrypt.compareSync(password, user.password);
-
-    if (!isValid) {
-      throw new HttpException('Invalid credentials', HttpStatus.BAD_REQUEST);
-    }
-
-    const { password: _, ...rest } = user;
-
-    if (!user.businessId) {
-      const token = this.jwtService.sign(
-        { sub: user.id, type: 'business_registration' },
-        { expiresIn: '15m' },
-      );
-      return { requiresBusinessRegistration: true, token } as const;
-    }
-
-    const token = await this.signJWT({ ...rest, businessId: user.businessId });
-
-    return {
-      user: rest,
-      token,
-    };
   }
 }
