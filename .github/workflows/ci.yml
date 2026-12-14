@@ -65,6 +65,9 @@ jobs:
         run: bun run lint
 
       - name: Test deployment script
+        env:
+          JWT_SECRET: ci-only-test-secret
+          REDIS_URL: redis://localhost:6379
         run: bun test
 
       - name: Build
