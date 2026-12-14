@@ -89,17 +89,6 @@ jobs:
           path: ~/.ssh/known_hosts
           key: production-ssh-host-v1
 
-      - name: Configurar SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          test -n "$VPS_SSH_KEY"
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null
-
       - name: Deploy merged commit over SSH
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -114,7 +103,12 @@ jobs:
           umask 077
           keys=$(mktemp -d)
           trap 'rm -rf "$keys"' EXIT
-          printf '%s\n' "$VPS_SSH_KEY" > "$keys/key"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$keys/key"
+          unset VPS_SSH_KEY
+          if ! ssh-keygen -y -P '' -f "$keys/key" > /dev/null; then
+            echo "::error::VPS_SSH_KEY debe contener la clave privada completa sin contraseña, con BEGIN y END en líneas separadas."
+            exit 1
+          fi
 
           mkdir -p -m 700 ~/.ssh
           ssh -i "$keys/key" -p "$VPS_PORT" \
