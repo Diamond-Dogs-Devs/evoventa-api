@@ -3,12 +3,14 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
 
-  push:
-    branches: [main]
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
+    if: github.event.action != 'closed' || github.event.pull_request.merged
     runs-on: ubuntu-latest
 
     services:
@@ -62,5 +64,63 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Test deployment script
+        run: bun test test/github/workflows/ci.test.ts
+
       - name: Build
         run: bun run build
+
+  deploy:
+    if: github.event.action == 'closed' && github.event.pull_request.merged
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: evoventa-api-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Remember the VPS host key between deployments
+        uses: actions/cache@v4
+        with:
+          path: ~/.ssh/known_hosts
+          key: production-ssh-host-v1
+
+      - name: Deploy merged commit over SSH
+        env:
+          VPS_HOST: '51.161.180.211'
+          VPS_USER: 'ubuntu'
+          VPS_PORT: '22'
+          VPS_SSH_KEY: 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZWQyNTUxOQAAACBp4WXQ0qNz233oj0vZIFRYOXvqxww0T6jtIhHsVbF6dwAAAJipSnGKqUpxigAAAAtzc2gtZWQyNTUxOQAAACBp4WXQ0qNz233oj0vZIFRYOXvqxww0T6jtIhHsVbF6dwAAAEBvWRDSTcLr+u/TYZGXvPyyRKuZpcCHdP5yA2aQDkVMGmnhZdDSo3PbfeiPS9kgVFg5e+rHDDRPqO0iEexVsXp3AAAAFWdpdGh1Yi1hY3Rpb25zLXVwbG9hZA=='
+          REVISION: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$keys/key"
+
+          mkdir -p -m 700 ~/.ssh
+          ssh -i "$keys/key" -p "$VPS_PORT" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
+            -o HashKnownHosts=yes \
+            "$VPS_USER@$VPS_HOST" bash -se -- "$REVISION" <<'REMOTE'
+          set -euo pipefail
+          cd "$HOME/evoventa-api"
+          test -s .env
+          test "$(git branch --show-current)" = main
+          git diff --quiet HEAD --
+          git fetch origin main
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$1" ]]; then
+            echo "Skipping deployment because main has advanced."
+            exit 0
+          fi
+          git merge --ff-only "$1"
+          test "$(git rev-parse HEAD)" = "$1"
+
+          compose=(docker compose -f docker-compose.prod.yml)
+          "${compose[@]}" build evoventa-api migrate
+          "${compose[@]}" run --rm -T migrate
+          "${compose[@]}" up -d --no-build --wait evoventa-api
+          REMOTE
