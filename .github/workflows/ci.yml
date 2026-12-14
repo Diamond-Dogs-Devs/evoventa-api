@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, closed]
@@ -73,53 +74,77 @@ jobs:
       - name: Build
         run: bun run build
 
-  deploy:
-    if: github.event.action == 'closed' && github.event.pull_request.merged
-    needs: build-and-test
+  check-ssh:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.action != 'closed')
     runs-on: ubuntu-latest
-    environment: production
-    concurrency:
-      group: evoventa-api-production
-      cancel-in-progress: false
-
+    environment: PROD
+    timeout-minutes: 5
     steps:
-      - name: Remember the VPS host key between deployments
+      - &host-cache
+        name: Remember the VPS host key
         uses: actions/cache@v4
         with:
           path: ~/.ssh/known_hosts
           key: production-ssh-host-v1
 
-      - name: Configurar SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          test -n "$VPS_SSH_KEY"
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null
-
-      - name: Deploy merged commit over SSH
+      - &check-access
+        name: Validate secrets and authenticate to the VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          REVISION: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -euo pipefail
-          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           : "${VPS_HOST:?Missing VPS_HOST}" "${VPS_USER:?Missing VPS_USER}" "${VPS_SSH_KEY:?Missing VPS_SSH_KEY}"
           umask 077
           keys=$(mktemp -d)
           trap 'rm -rf "$keys"' EXIT
-          printf '%s\n' "$VPS_SSH_KEY" > "$keys/key"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$keys/key"
+          unset VPS_SSH_KEY
+          if ! ssh-keygen -y -P '' -f "$keys/key" > /dev/null; then
+            echo "::error::VPS_SSH_KEY debe contener la clave privada completa sin contraseña, con BEGIN y END en líneas separadas."
+            exit 1
+          fi
 
           mkdir -p -m 700 ~/.ssh
-          ssh -i "$keys/key" -p "$VPS_PORT" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
-            -o HashKnownHosts=yes \
+          connection=(ssh -i "$keys/key" -p "$VPS_PORT"
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new
+            -o ConnectTimeout=15 -o HashKnownHosts=yes "$VPS_USER@$VPS_HOST")
+          "${connection[@]}" true
+          echo "SSH authentication succeeded."
+          if [[ "$GITHUB_JOB" == deploy ]]; then
+            echo "SSH_DIR=$keys" >> "$GITHUB_ENV"
+            trap - EXIT
+          fi
+
+  deploy:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    environment: PROD
+    concurrency:
+      group: evoventa-api-production
+      cancel-in-progress: false
+    steps:
+      - *host-cache
+      - *check-access
+      - name: Deploy merged commit over SSH
+        env:
+          REVISION: ${{ github.event.pull_request.merge_commit_sha }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          trap 'rm -rf "$SSH_DIR"' EXIT
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          ssh -i "$SSH_DIR/key" -p "$VPS_PORT" -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             "$VPS_USER@$VPS_HOST" bash -se -- "$REVISION" <<'REMOTE'
           set -euo pipefail
           cd "$HOME/evoventa-api"
