@@ -192,7 +192,7 @@ test('[OK] login signs a token with the active user business', async () => {
     service.loginUser({ email: user.email, password: 'incorrect' }),
   ).rejects.toThrow('Invalid credentials');
   expect(logger.error).toHaveBeenCalledWith(
-    'Error durante el login',
+    `Error durante el login - ${user.email}`,
     expect.stringContaining('Invalid credentials'),
   );
 });
@@ -260,7 +260,7 @@ describe('AuthService.loginUser without a business', () => {
     ).rejects.toBe(failure);
     expect(logger.log).toHaveBeenCalledWith('Iniciando login');
     expect(logger.error).toHaveBeenCalledWith(
-      'Error durante el login',
+      `Error durante el login - ${user.email}`,
       expect.stringContaining('Database unavailable'),
     );
   });
@@ -277,7 +277,7 @@ describe('AuthService.loginUser without a business', () => {
       service.loginUser({ email: user.email, password }),
     ).rejects.toBe(failure);
     expect(logger.error).toHaveBeenCalledWith(
-      'Error durante el login',
+      `Error durante el login - ${user.email}`,
       'Unexpected login error',
     );
   });
@@ -303,7 +303,7 @@ describe('AuthService.loginUser without a business', () => {
         }),
         expect.objectContaining({
           level: 'error',
-          message: 'Error durante el login',
+          message: `Error durante el login - ${user.email}`,
           context: 'Auth-Service',
         }),
       ]);

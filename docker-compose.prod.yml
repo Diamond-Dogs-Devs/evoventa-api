@@ -1,11 +1,18 @@
 services:
-  # Users
-  evoventa-api:
-    build: 
+  migrate:
+    profiles: [migration]
+    build:
       context: ./
       dockerfile: dockerfile.prod
-      args:
-        - DATABASE_URL=${DATABASE_URL}
+      target: build
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+    command: ["bun", "run", "prisma:migrate"]
+
+  evoventa-api:
+    build:
+      context: ./
+      dockerfile: dockerfile.prod
     image: evoventa-api-prod
     ports:
       - ${PORT}:${PORT}
