@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,10 @@ import { join } from 'node:path';
 const workflow = Bun.YAML.parse(
   readFileSync('.github/workflows/ci.yml', 'utf8'),
 ) as {
-  jobs: { deploy: { steps: { run?: string; env?: Record<string, string> }[] } };
+  jobs: Record<
+    'check-ssh' | 'deploy',
+    { needs?: string; steps: { run?: string; env?: Record<string, string> }[] }
+  >;
 };
 
 test('[OK] deployment reads VPS settings from GitHub secrets', () => {
@@ -28,14 +31,24 @@ const home = mkdtempSync(join(tmpdir(), 'evoventa-ssh-'));
 const keyPath = join(home, 'test_key');
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-function runDeploy(key: string) {
-  const script = workflow.jobs.deploy.steps.map((step) => step.run).join('\n');
+function runDeploy(key: string, deploy = false, sshStatus = 0) {
+  const job = deploy ? 'deploy' : 'check-ssh';
+  const script = workflow.jobs[job].steps
+    .map((step) => step.run)
+    .filter(Boolean)
+    .join('\nsource "$GITHUB_ENV"\n');
   return Bun.spawnSync(
-    ['bash', '-ec', `ssh() { echo 'ssh called'; }\n${script}`],
+    [
+      'bash',
+      '-ec',
+      `ssh() { echo "ssh called: \${!#}"; return ${sshStatus}; }\n${script}`,
+    ],
     {
       env: {
         PATH: process.env.PATH,
         HOME: home,
+        GITHUB_JOB: job,
+        GITHUB_ENV: join(home, 'github_env'),
         REVISION: 'a'.repeat(40),
         VPS_HOST: 'example.invalid',
         VPS_PORT: '22',
@@ -46,7 +59,7 @@ function runDeploy(key: string) {
   );
 }
 
-test('[OK] prepares a multiline SSH key before connecting', () => {
+beforeAll(() => {
   const key = Bun.spawnSync([
     'ssh-keygen',
     '-q',
@@ -58,11 +71,26 @@ test('[OK] prepares a multiline SSH key before connecting', () => {
     keyPath,
   ]);
   expect(key.exitCode).toBe(0);
+});
+
+test('[OK] a PR checks SSH independently and has no deployment step', () => {
+  const check = workflow.jobs['check-ssh'];
+  expect(check.needs).toBeUndefined();
+  expect(check.steps.filter((step) => step.run)).toHaveLength(1);
+  expect(check.steps.find((step) => step.run)?.run).not.toContain(
+    'docker compose',
+  );
+  expect(workflow.jobs.deploy.needs).toBe('build-and-test');
+});
+
+test('[OK] a connection check only executes true on the VPS', () => {
   const result = runDeploy(
     readFileSync(keyPath, 'utf8').replaceAll('\n', '\r\n'),
   );
   expect(result.exitCode).toBe(0);
-  expect(result.stdout.toString().trim()).toBe('ssh called');
+  expect(result.stdout.toString().trim()).toBe(
+    'ssh called: true\nSSH authentication succeeded.',
+  );
 });
 
 test('[ERROR] rejects a malformed key before connecting', () => {
@@ -70,4 +98,27 @@ test('[ERROR] rejects a malformed key before connecting', () => {
   expect(result.exitCode).toBe(1);
   expect(result.stdout.toString()).toContain('::error::VPS_SSH_KEY');
   expect(result.stdout.toString()).not.toContain('ssh called');
+});
+
+test('[ERROR] a failed SSH check blocks a merged deployment', () => {
+  const result = runDeploy(readFileSync(keyPath, 'utf8'), true, 255);
+  expect(result.exitCode).toBe(255);
+  expect(result.stdout.toString().trim()).toBe('ssh called: true');
+});
+
+test('[OK] a merge deploys the revision after checking SSH', () => {
+  const result = runDeploy(readFileSync(keyPath, 'utf8'), true);
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.toString().trim().split('\n')).toEqual([
+    'ssh called: true',
+    'SSH authentication succeeded.',
+    'ssh called: ' + 'a'.repeat(40),
+  ]);
+});
+
+test('[ERROR] missing key stops before connecting', () => {
+  const result = runDeploy('');
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('Missing VPS_SSH_KEY');
+  expect(result.stdout.toString()).toBe('');
 });
