@@ -8,9 +8,18 @@ const workflow = Bun.YAML.parse(
 ) as {
   jobs: Record<
     'check-ssh' | 'deploy',
-    { needs?: string; steps: { run?: string; env?: Record<string, string> }[] }
+    {
+      environment: string;
+      needs?: string;
+      steps: { run?: string; env?: Record<string, string> }[];
+    }
   >;
 };
+
+test('[OK] SSH checks and deployments use the PROD environment', () => {
+  expect(workflow.jobs['check-ssh'].environment).toBe('PROD');
+  expect(workflow.jobs.deploy.environment).toBe('PROD');
+});
 
 test('[OK] deployment reads VPS settings from GitHub secrets', () => {
   const env = workflow.jobs.deploy.steps.find(

@@ -81,7 +81,7 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.action != 'closed')
     runs-on: ubuntu-latest
-    environment: production
+    environment: PROD
     timeout-minutes: 5
     steps:
       - &host-cache
@@ -126,7 +126,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged
     needs: build-and-test
     runs-on: ubuntu-latest
-    environment: production
+    environment: PROD
     concurrency:
       group: evoventa-api-production
       cancel-in-progress: false
