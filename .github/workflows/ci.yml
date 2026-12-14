@@ -65,7 +65,7 @@ jobs:
         run: bun run lint
 
       - name: Test deployment script
-        run: bun test test/github/workflows/ci.test.ts
+        run: bun test
 
       - name: Build
         run: bun run build
