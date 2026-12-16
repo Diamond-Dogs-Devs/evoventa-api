@@ -16,6 +16,7 @@ import type { BusinessRegistrationUser } from './guards/business-creation.guard'
 import { PaginationDto } from '../../common';
 import { CreateBusinessDto } from './dto/create-business.dto';
 import { UpdateBusinessDto } from './dto/update-business.dto';
+import { ensureDefaultPriceList } from '../price-lists/helpers/default-price-list';
 
 @Injectable()
 export class BusinessesService extends PrismaClient implements OnModuleInit {
@@ -35,7 +36,13 @@ export class BusinessesService extends PrismaClient implements OnModuleInit {
 
   async create(prospectId: string, dto: CreateBusinessDto) {
     await this.ensureProspectExists(prospectId);
-    return this.business.create({ data: { ...dto, prospectId } });
+    return this.$transaction(async (tx) => {
+      const business = await tx.business.create({
+        data: { ...dto, prospectId },
+      });
+      await ensureDefaultPriceList(tx, business.id);
+      return business;
+    });
   }
 
   async completeRegistration(
@@ -59,6 +66,7 @@ export class BusinessesService extends PrismaClient implements OnModuleInit {
       const business = await tx.business.create({
         data: { ...dto, prospectId: prospect.id },
       });
+      await ensureDefaultPriceList(tx, business.id);
       const updated = await tx.user.updateMany({
         where: {
           id: user.id,

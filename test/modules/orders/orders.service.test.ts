@@ -17,8 +17,24 @@ const dto = {
   items: [{ productId: 'product-1', quantity: 2 }],
 };
 
-function setup(clientId: string | null = dto.clientId) {
-  const findClient = mock(async () => (clientId ? { id: clientId } : null));
+type ClientRow = {
+  id: string;
+  priceList: { id: string; isActive: boolean } | null;
+} | null;
+
+function setup(
+  clientId: string | null = dto.clientId,
+  priceList: { id: string; isActive: boolean } | null = null,
+  listPrices: { productId: string; price: number }[] = [],
+) {
+  const findClient = mock(
+    async (): Promise<ClientRow> =>
+      clientId ? { id: clientId, priceList } : null,
+  );
+  const findList = mock(
+    async () => ({ id: 'default-list' }) as { id: string } | null,
+  );
+  const findListPrices = mock(async () => listPrices);
   const findFirst = mock(async () => null);
   const count = mock(async () => 0);
   const findMany = mock(async () => []);
@@ -30,12 +46,16 @@ function setup(clientId: string | null = dto.clientId) {
   const service = Object.assign(Object.create(OrdersService.prototype), {
     order: { findUnique: async () => null, findFirst, count, findMany, create },
     client: { findFirst: findClient },
+    priceList: { findFirst: findList },
+    productPrice: { findMany: findListPrices },
     cacheService: { get },
     productsService: { validateProducts },
   }) as OrdersService;
   return {
     service,
     findClient,
+    findList,
+    findListPrices,
     findFirst,
     count,
     findMany,
@@ -50,7 +70,10 @@ test('[OK] creates orders with both IDs and validates scoped clients and product
   await service.create(dto, user);
   expect(findClient).toHaveBeenCalledWith({
     where: { id: dto.clientId, ...scope, isActive: true },
-    select: { id: true },
+    select: {
+      id: true,
+      priceList: { select: { id: true, isActive: true } },
+    },
   });
   expect(validateProducts).toHaveBeenCalledWith(['product-1'], user.businessId);
   expect(create).toHaveBeenCalledWith(
@@ -61,6 +84,85 @@ test('[OK] creates orders with both IDs and validates scoped clients and product
         totalAmount: 50,
         totalItems: 2,
       }),
+    }),
+  );
+});
+
+const listFilter = (priceListId: string) => ({
+  where: { priceListId, productId: { in: ['product-1'] } },
+  select: { productId: true, price: true },
+});
+
+test("[OK] prices the order from the client's active price list and stores priceListId", async () => {
+  const { service, create, findList, findListPrices } = setup(
+    dto.clientId,
+    { id: 'list-vip', isActive: true },
+    [{ productId: 'product-1', price: 18 }],
+  );
+  await service.create(dto, user);
+  expect(findList).not.toHaveBeenCalled();
+  expect(findListPrices).toHaveBeenCalledWith(listFilter('list-vip'));
+  const [args] = create.mock.calls[0] as unknown as [
+    { data: Record<string, unknown> },
+  ];
+  expect(args.data).toMatchObject({
+    priceListId: 'list-vip',
+    totalAmount: 36,
+  });
+  expect(args.data.OrderItem).toEqual({
+    createMany: {
+      data: [{ price: 18, productId: 'product-1', quantity: 2 }],
+    },
+  });
+});
+
+test('[OK] falls back to the default list when the client has no list or it is inactive', async () => {
+  const { service, create, findList, findListPrices } = setup(
+    dto.clientId,
+    { id: 'list-old', isActive: false },
+    [{ productId: 'product-1', price: 22 }],
+  );
+  await service.create(dto, user);
+  expect(findList).toHaveBeenCalledWith({
+    where: { businessId: user.businessId, isDefault: true, isActive: true },
+    select: { id: true },
+  });
+  expect(findListPrices).toHaveBeenCalledWith(listFilter('default-list'));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        priceListId: 'default-list',
+        totalAmount: 44,
+      }),
+    }),
+  );
+});
+
+test('[OK] uses salePrice for products with no price in the list', async () => {
+  const { service, create } = setup(
+    dto.clientId,
+    { id: 'list-vip', isActive: true },
+    [],
+  );
+  await service.create(dto, user);
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        priceListId: 'list-vip',
+        totalAmount: 50,
+      }),
+    }),
+  );
+});
+
+test('[OK] stores a null priceListId and uses salePrice when no list exists', async () => {
+  const { service, create, findListPrices, findList } = setup();
+  findList.mockResolvedValue(null);
+  await service.create(dto, user);
+  expect(findListPrices).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ priceListId: null, totalAmount: 50 }),
     }),
   );
 });

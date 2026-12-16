@@ -17,6 +17,7 @@ model Business {
   orders      Order[]
   brands      Brand[]
   inventories Inventory[]
+  priceLists  PriceList[]
 
   @@index([prospectId])
 }

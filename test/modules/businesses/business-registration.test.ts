@@ -45,6 +45,10 @@ function setupRegistration(count: number) {
   const tx = {
     prospect: { upsert: mock(async () => ({ id: 'prospect-1' })) },
     business: { create: mock(async () => business) },
+    priceList: {
+      findFirst: mock(async () => ({ id: 'list-1' })),
+      create: mock(async () => ({ id: 'list-1' })),
+    },
     user: {
       updateMany: mock(async () => ({ count })),
       findUniqueOrThrow: mock(async () => user),

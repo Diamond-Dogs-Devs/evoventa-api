@@ -91,3 +91,54 @@ test('[OK] updates and deactivates only clients owned by the seller', async () =
   });
   expect(del).toHaveBeenCalledWith('client:business-1:seller-1:client-1');
 });
+
+function withPriceList(service: ClientsService, found: { id: string } | null) {
+  const findList = mock(async () => found);
+  Object.assign(service, { priceList: { findFirst: findList } });
+  return findList;
+}
+
+test('[OK] creates a client with a price list of the same business that is active', async () => {
+  const { service, create } = setup();
+  const findList = withPriceList(service, { id: 'list-1' });
+  await service.create({ ...dto, priceListId: 'list-1' }, user);
+  expect(findList).toHaveBeenCalledWith({
+    where: { id: 'list-1', businessId: user.businessId, isActive: true },
+    select: { id: true },
+  });
+  expect(create).toHaveBeenCalledWith({
+    data: { ...dto, priceListId: 'list-1', ...scope },
+  });
+});
+
+test('[ERROR] rejects creating a client with an unknown, inactive or foreign price list', async () => {
+  const { service, create } = setup();
+  withPriceList(service, null);
+  await expect(
+    service.create({ ...dto, priceListId: 'list-x' }, user),
+  ).rejects.toThrow('Price list not found');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('[OK] skips price list validation when priceListId is absent or null', async () => {
+  const { service } = setup();
+  const findList = withPriceList(service, null);
+  await service.create(dto, user);
+  await service.create({ ...dto, priceListId: null }, user);
+  expect(findList).not.toHaveBeenCalled();
+});
+
+test('[ERROR] rejects updating a client with an invalid price list', async () => {
+  const { service } = setup();
+  const client = { id: 'client-1', ...scope };
+  const update = mock(async () => client);
+  Object.assign(service, {
+    client: { update, findFirst: async () => client },
+    cacheService: { get: async () => null, set: async () => undefined },
+  });
+  withPriceList(service, null);
+  await expect(
+    service.update(client.id, { priceListId: 'list-x' }, user),
+  ).rejects.toThrow('Price list not found');
+  expect(update).not.toHaveBeenCalled();
+});
