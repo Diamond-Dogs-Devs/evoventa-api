@@ -4,19 +4,19 @@ import { Role } from '@prisma/client';
 import { UsersService } from 'src/modules/users/users.service';
 
 const dto = {
-  name: 'Ada',
   email: 'ada@example.com',
   employeeNumber: 'EMP-1',
-  telephone: '5512345678',
   password: 'Strong123!',
 };
 
+const contact = { name: 'Ada', email: dto.email, telephone: '5512345678' };
+
 function setup() {
-  const findUnique = mock(async () => ({ email: dto.email }));
+  const findUnique = mock(async () => contact);
   const findBusiness = mock(async () => ({ id: 'business-1' }));
   const create = mock(async () => ({
     id: 'user-1',
-    name: dto.name,
+    name: contact.name,
     email: dto.email,
     role: Role.ADMIN,
   }));
@@ -38,7 +38,7 @@ describe('UsersService.completeProspectRegistration', () => {
     ).resolves.toEqual({
       user: {
         id: 'user-1',
-        name: dto.name,
+        name: contact.name,
         email: dto.email,
         role: Role.ADMIN,
       },
@@ -50,16 +50,25 @@ describe('UsersService.completeProspectRegistration', () => {
       select: { id: true },
     });
     expect(create).toHaveBeenCalledWith(
-      { ...dto, role: Role.ADMIN },
+      { ...dto, ...contact, role: Role.ADMIN },
       'business-1',
     );
     expect(signJWT).toHaveBeenCalledWith({
       id: 'user-1',
       email: dto.email,
-      name: dto.name,
+      name: contact.name,
       role: Role.ADMIN,
       businessId: 'business-1',
     });
+  });
+
+  test('[ERROR] rejects a prospect without a telephone', async () => {
+    const { service, findUnique, create } = setup();
+    findUnique.mockResolvedValue({ ...contact, telephone: '' });
+    await expect(
+      service.completeProspectRegistration('prospect-1', dto),
+    ).rejects.toThrow('Faltan datos de contacto');
+    expect(create).not.toHaveBeenCalled();
   });
 
   test('[ERROR] rejects a different email than the prospect', async () => {

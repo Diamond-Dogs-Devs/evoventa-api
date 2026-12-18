@@ -6,6 +6,7 @@ dotenv.config();
 
 interface EnvVars {
   NODE_ENV: 'development' | 'test' | 'production';
+  BIND_ADDRESS?: string;
   PORT: number;
   CLIENT_URLS: string[];
   DATABASE_URL: string;
@@ -22,6 +23,7 @@ const envsSchema = joi
       .string()
       .valid('development', 'test', 'production')
       .default('development'),
+    BIND_ADDRESS: joi.string().ip(),
     PORT: joi.number().required(),
     CLIENT_URLS: joi.array().items(joi.string()).required(),
     DATABASE_URL: joi.string().required(),
@@ -46,6 +48,7 @@ const envVars: EnvVars = value;
 
 export const envs = {
   nodeEnv: envVars.NODE_ENV,
+  bindAddress: envVars.BIND_ADDRESS,
   port: envVars.PORT,
   clientUrls: envVars.CLIENT_URLS,
   databaseUrl: envVars.DATABASE_URL,

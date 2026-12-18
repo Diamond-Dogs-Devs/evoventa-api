@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { AuthProvider, PrismaClient } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
 import { CreateProspectDto } from './dtos/register-user.dto';
 
 @Injectable()
@@ -57,17 +56,10 @@ export class ProspectService extends PrismaClient implements OnModuleInit {
         );
       }
 
-      const { password, ...rest } = registerProspect;
-      if (!password) {
-        throw new HttpException('Password is required', HttpStatus.BAD_REQUEST);
-      }
-
+      const { name, email, telephone, imageUrl, imagePublicId } =
+        registerProspect;
       const prospect = await this.prospect.create({
-        data: {
-          ...rest,
-          authProvider,
-          password: bcrypt.hashSync(password, 10),
-        },
+        data: { name, email, telephone, imageUrl, imagePublicId, authProvider },
       });
       const { password: _password, ...publicProspect } = prospect;
       const access_token = await this.jwtService.signAsync({

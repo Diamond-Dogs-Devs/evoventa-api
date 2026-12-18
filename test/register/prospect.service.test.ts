@@ -33,7 +33,7 @@ describe('ProspectService access token flow', () => {
       prospect: { id: 'prospect-1', name: 'Ada', email: 'ada@example.com' },
       access_token: 'signed-jwt',
     });
-    expect(create.mock.calls[0]?.[0].data.password).not.toBe('Strong123!');
+    expect(create.mock.calls[0]?.[0].data).not.toHaveProperty('password');
     expect(signAsync).toHaveBeenCalledWith({ sub: 'prospect-1', type: 'prospect' });
   });
 
@@ -63,12 +63,15 @@ describe('ProspectService access token flow', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('[ERROR] rejects LOCAL registration without a password', async () => {
+  test('[OK] registers a LOCAL prospect without a password', async () => {
     const { service, create } = setup();
-    await expect(service.register(AuthProvider.LOCAL, {
-      name: 'Ada', email: 'ada@example.com',
-    })).rejects.toBeInstanceOf(HttpException);
-    expect(create).not.toHaveBeenCalled();
+    const contact = { name: 'Ada', email: 'ada@example.com', telephone: '+525512345678' };
+    const response = await service.register(AuthProvider.LOCAL, contact);
+    expect(create).toHaveBeenCalledWith({
+      data: { ...contact, authProvider: AuthProvider.LOCAL },
+    });
+    expect(response.access_token).toBe('signed-jwt');
+    expect(response.prospect).not.toHaveProperty('password');
   });
 
   test('[OK] verifies prospect token and existing prospect', async () => {
