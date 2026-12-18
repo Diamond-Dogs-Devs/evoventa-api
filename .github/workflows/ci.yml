@@ -163,4 +163,5 @@ jobs:
           "${compose[@]}" build evoventa-api migrate
           "${compose[@]}" run --rm -T migrate
           "${compose[@]}" up -d --no-build --wait evoventa-api
+          curl -fsS --max-time 10 http://127.0.0.1/api | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'
           REMOTE
