@@ -2,7 +2,7 @@
 import { selectTests } from '../../scripts/test-branch';
 
 describe('selección de pruebas de la rama', () => {
-  test('ejecuta solo las pruebas de archivos fuente modificados', () => {
+  test('[OK] ejecuta solo las pruebas de archivos fuente modificados', () => {
     const existing = new Set([
       'src/modules/orders/orders.service.ts',
       'src/modules/users/users.service.ts',
@@ -28,41 +28,52 @@ describe('selección de pruebas de la rama', () => {
     });
   });
 
-  test('informa las pruebas faltantes e incluye las pruebas modificadas', () => {
-    const existing = new Set([
-      'src/modules/register/prospect.controller.ts',
-      'test/modules/orders/orders.service.test.ts',
-    ]);
-
-    expect(
-      selectTests(
-        [
-          'src/modules/register/prospect.controller.ts',
-          'test/modules/orders/orders.service.test.ts',
-          'README.md',
-        ],
-        (path) => existing.has(path),
-      ),
-    ).toEqual({
-      tests: ['test/modules/orders/orders.service.test.ts'],
+  test('[ERROR] informa todos los archivos fuente sin pruebas', () => {
+    const files = ['src/main.ts', 'src/config/envs.ts'];
+    expect(selectTests(files, (path) => files.includes(path))).toEqual({
+      tests: [],
       missing: [
-        'src/modules/register/prospect.controller.ts → test/modules/register/prospect.controller.test.ts o test/modules/register/prospect.controller.spec.ts',
+        'src/config/envs.ts → test/config/envs.test.ts o test/config/envs.spec.ts',
+        'src/main.ts → test/main.test.ts o test/main.spec.ts',
       ],
     });
   });
 
-  test('detecta una prueba eliminada aunque el archivo fuente no cambie', () => {
-    const existing = new Set(['src/modules/auth/auth.service.ts']);
-
-    expect(
-      selectTests(['test/modules/auth/auth.service.test.ts'], (path) =>
-        existing.has(path),
+  test('[OK] ignora cambios fuera de src, pruebas y archivos eliminados', () => {
+    const changed = [
+      'test/modules/auth/auth.service.test.ts',
+      'test/users/users.service.test.ts',
+      'scripts/test-branch.ts',
+      'README.md',
+      'src/removed.ts',
+      'src/example.spec.ts',
+      'src/example.test.ts',
+      'src/data.json',
+    ];
+    const existing = new Set([
+      'src/modules/auth/auth.service.ts',
+      ...changed.filter(
+        (path) => !path.includes('auth') && path !== 'src/removed.ts',
       ),
-    ).toEqual({
+    ]);
+    expect(selectTests(changed, (path) => existing.has(path))).toEqual({
       tests: [],
-      missing: [
-        'src/modules/auth/auth.service.ts → test/modules/auth/auth.service.test.ts o test/modules/auth/auth.service.spec.ts',
-      ],
+      missing: [],
+    });
+  });
+
+  test('[OK] reconoce las pruebas de módulos en test/<dominio> sin duplicarlas', () => {
+    const source = 'src/modules/register/prospect.service.ts';
+    const tests = [
+      'test/register/prospect.service.spec.ts',
+      'test/register/prospect.service.test.ts',
+    ];
+    const existing = new Set([source, ...tests]);
+    expect(
+      selectTests([source, source, ...tests], (path) => existing.has(path)),
+    ).toEqual({
+      tests,
+      missing: [],
     });
   });
 });

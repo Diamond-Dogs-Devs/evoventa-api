@@ -56,7 +56,8 @@ export class ProspectService extends PrismaClient implements OnModuleInit {
         );
       }
 
-      const { name, email, telephone, imageUrl, imagePublicId } = registerProspect;
+      const { name, email, telephone, imageUrl, imagePublicId } =
+        registerProspect;
       const prospect = await this.prospect.create({
         data: { name, email, telephone, imageUrl, imagePublicId, authProvider },
       });
