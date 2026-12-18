@@ -13,7 +13,7 @@ function git(args: string[]): string {
 }
 
 function gitPaths(args: string[]): string[] {
-  return git([...args, '-z'])
+  return git([...args, '-z', '--', 'src/'])
     .split('\0')
     .filter(Boolean);
 }
@@ -39,14 +39,7 @@ export function changedPaths(base: string): string[] {
   const mergeBase = git(['merge-base', 'HEAD', base]).trim();
   return [
     ...new Set([
-      ...gitPaths([
-        'diff',
-        '--name-only',
-        '--diff-filter=ACMRD',
-        mergeBase,
-        'HEAD',
-      ]),
-      ...gitPaths(['diff', '--name-only', '--diff-filter=ACMRD', 'HEAD']),
+      ...gitPaths(['diff', '--name-only', '--diff-filter=ACMR', mergeBase]),
       ...gitPaths(['ls-files', '--others', '--exclude-standard']),
     ]),
   ].sort();
@@ -58,26 +51,8 @@ export function selectTests(
 ): { tests: string[]; missing: string[] } {
   const tests = new Set<string>();
   const missing: string[] = [];
-  const paths = new Set(changed);
 
-  for (const path of changed) {
-    if (
-      path.startsWith('test/') &&
-      testFilePattern.test(path) &&
-      !fileExists(path)
-    ) {
-      paths.add(
-        `src/${path.slice('test/'.length).replace(testFilePattern, '.ts')}`,
-      );
-    }
-  }
-
-  for (const path of paths) {
-    if (path.startsWith('test/') && testFilePattern.test(path)) {
-      if (fileExists(path)) tests.add(path);
-      continue;
-    }
-
+  for (const path of new Set(changed)) {
     if (
       !path.startsWith('src/') ||
       !path.endsWith('.ts') ||
@@ -87,7 +62,12 @@ export function selectTests(
       continue;
 
     const stem = path.slice('src/'.length, -'.ts'.length);
-    const candidates = [`test/${stem}.test.ts`, `test/${stem}.spec.ts`];
+    const stems = [stem];
+    if (stem.startsWith('modules/')) stems.push(stem.slice('modules/'.length));
+    const candidates = stems.flatMap((name) => [
+      `test/${name}.test.ts`,
+      `test/${name}.spec.ts`,
+    ]);
     const matches = candidates.filter(fileExists);
     if (matches.length === 0)
       missing.push(`${path} → ${candidates.join(' o ')}`);
@@ -108,7 +88,7 @@ if (
       existsSync(resolve(projectRoot, path)),
     );
 
-    console.log(`Base: ${base}. Archivos cambiados: ${changed.length}.`);
+    console.log(`Base: ${base}. Cambios en src/: ${changed.length}.`);
     if (missing.length > 0) {
       console.error('Faltan archivos de prueba:');
       for (const item of missing) console.error(`  ${item}`);

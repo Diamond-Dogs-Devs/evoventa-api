@@ -50,7 +50,11 @@ async function bootstrap() {
 
   app.useGlobalFilters(new HttpCustomExceptionFilter());
 
-  await app.listen(envs.port);
+  if (envs.bindAddress) {
+    await app.listen(envs.port, envs.bindAddress);
+  } else {
+    await app.listen(envs.port);
+  }
 
   logger.log(`Gateway running on port ${envs.port}`);
 }

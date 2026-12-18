@@ -95,7 +95,7 @@ export class UsersService extends PrismaClient implements OnModuleInit {
   ) {
     const prospect = await this.prospect.findUnique({
       where: { id: prospectId },
-      select: { email: true },
+      select: { email: true, name: true, telephone: true },
     });
     if (!prospect || dto.email !== prospect.email) {
       throw new ForbiddenException('Prospect identity does not match');
@@ -110,7 +110,19 @@ export class UsersService extends PrismaClient implements OnModuleInit {
       throw new ForbiddenException('Business registration required');
     }
 
-    const user = await this.create({ ...dto, role: Role.ADMIN }, business.id);
+    const name = prospect.name.trim();
+    const telephone = prospect.telephone?.trim();
+    if (!name || !telephone) {
+      throw new HttpException(
+        'Faltan datos de contacto en el registro inicial.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const user = await this.create(
+      { ...dto, name, telephone, role: Role.ADMIN },
+      business.id,
+    );
     return {
       user,
       access_token: await this.authService.signJWT({
