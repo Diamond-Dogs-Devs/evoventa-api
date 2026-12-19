@@ -11,6 +11,7 @@ import { CacheModule } from './modules/cache/cache.module';
 import { FinancialModule } from './modules/finance/finance.module';
 import { RegisterModule } from './modules/register/prospect.module';
 import { BusinessesModule } from './modules/businesses/businesses.module';
+import { PriceListsModule } from './modules/price-lists/price-lists.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { BusinessesModule } from './modules/businesses/businesses.module';
     FinancialModule,
     RegisterModule,
     BusinessesModule,
+    PriceListsModule,
   ],
   controllers: [AppController],
 })

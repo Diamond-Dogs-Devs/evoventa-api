@@ -39,6 +39,8 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
       );
     }
 
+    await this.assertPriceList(createClientDto.priceListId, businessId);
+
     try {
       return await this.client.create({
         data: { ...createClientDto, businessId, userId },
@@ -126,6 +128,7 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     const { businessId, id: userId } = user;
     const cacheKey = `client:${businessId}:${userId}:${id}`;
     await this.findOne(id, user);
+    await this.assertPriceList(updateClientDto.priceListId, businessId);
 
     const client = await this.client.update({
       where: { id, businessId, userId },
@@ -150,5 +153,23 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     await this.cacheService.del(cacheKey);
 
     return deleted;
+  }
+
+  private async assertPriceList(
+    priceListId: string | null | undefined,
+    businessId: string,
+  ) {
+    if (!priceListId) {
+      return;
+    }
+
+    const priceList = await this.priceList.findFirst({
+      where: { id: priceListId, businessId, isActive: true },
+      select: { id: true },
+    });
+
+    if (!priceList) {
+      throw new HttpException('Price list not found', HttpStatus.BAD_REQUEST);
+    }
   }
 }

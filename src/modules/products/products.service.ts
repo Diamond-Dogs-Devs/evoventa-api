@@ -13,6 +13,16 @@ import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { PaginationDto } from '../../common';
 import { CreateProductDto, UpdateProductDto } from './dto';
 import { normalizeBrand } from './helpers/normalize-brand';
+import { ensureDefaultPriceList } from '../price-lists/helpers/default-price-list';
+import { ProductPriceDto } from './dto/product-price.dto';
+
+const pricesInclude = {
+  prices: { select: { priceListId: true, price: true } },
+} satisfies Prisma.ProductInclude;
+
+type ProductWithPrices = Product & {
+  prices: { priceListId: string; price: number }[];
+};
 
 @Injectable()
 export class ProductsService extends PrismaClient implements OnModuleInit {
@@ -33,6 +43,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
   async create(createProductDto: CreateProductDto, businessId: string) {
     try {
       const { barcode, sku } = createProductDto;
+      const { prices, ...productData } = createProductDto;
       const brand =
         createProductDto.brand === undefined
           ? undefined
@@ -67,14 +78,25 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
       const product = await this.$transaction(async (transaction) => {
         const product = await transaction.product.create({
           data: {
-            ...createProductDto,
+            ...productData,
             businessId,
             ...(brand !== undefined && { brand }),
           },
         });
 
         await this.addBrandToCatalog(transaction, businessId, product.brand);
-        return product;
+        await this.savePrices(
+          transaction,
+          businessId,
+          product.id,
+          product.salePrice,
+          prices,
+        );
+
+        return transaction.product.findUniqueOrThrow({
+          where: { id: product.id },
+          include: pricesInclude,
+        });
       });
 
       return product;
@@ -146,6 +168,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
         skip: (page - 1) * limit,
         take: limit,
         where,
+        include: pricesInclude,
       }),
       meta: {
         total: totalPages,
@@ -172,9 +195,10 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     });
   }
 
-  async findOne(id: string, businessId: string): Promise<Product> {
+  async findOne(id: string, businessId: string): Promise<ProductWithPrices> {
     const cacheKey = `product:${businessId}:${id}`;
-    const cachedProduct = await this.cacheService.get<Product>(cacheKey);
+    const cachedProduct =
+      await this.cacheService.get<ProductWithPrices>(cacheKey);
 
     if (cachedProduct) {
       return cachedProduct;
@@ -186,6 +210,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
         businessId,
         isActive: true,
       },
+      include: pricesInclude,
     });
 
     if (!product) {
@@ -207,6 +232,7 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
   ) {
     const cacheKey = `product:${businessId}:${id}`;
     const product = await this.findOne(id, businessId);
+    const { prices, ...productData } = updateProductDto;
     const brand =
       updateProductDto.brand === undefined
         ? undefined
@@ -231,9 +257,22 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
         await this.addBrandToCatalog(transaction, businessId, brand);
       }
 
-      return transaction.product.update({
+      const saved = await transaction.product.update({
         where: { id, businessId },
-        data: { ...updateProductDto, ...(brand !== undefined && { brand }) },
+        data: { ...productData, ...(brand !== undefined && { brand }) },
+      });
+
+      await this.savePrices(
+        transaction,
+        businessId,
+        id,
+        updateProductDto.salePrice === undefined ? undefined : saved.salePrice,
+        prices,
+      );
+
+      return transaction.product.findUniqueOrThrow({
+        where: { id },
+        include: pricesInclude,
       });
     });
 
@@ -300,5 +339,64 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
       data: [{ businessId, name, normalizedName: name.toLowerCase() }],
       skipDuplicates: true,
     });
+  }
+
+  /**
+   * Stores the product prices per list. The default list price is always
+   * `salePrice`; the other lists come from `prices` (upsert, never removed).
+   */
+  private async savePrices(
+    transaction: Prisma.TransactionClient,
+    businessId: string,
+    productId: string,
+    salePrice: number | undefined,
+    prices: ProductPriceDto[] = [],
+  ) {
+    if (salePrice === undefined && prices.length === 0) {
+      return;
+    }
+
+    const defaultList = await ensureDefaultPriceList(transaction, businessId);
+    const listIds = prices.map(({ priceListId }) => priceListId);
+
+    if (new Set(listIds).size !== listIds.length) {
+      throw new HttpException(
+        'Duplicated price list in prices',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (listIds.includes(defaultList.id)) {
+      throw new HttpException(
+        'The default list price is set with salePrice',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const validLists = await transaction.priceList.count({
+      where: { id: { in: listIds }, businessId, isActive: true },
+    });
+
+    if (validLists !== listIds.length) {
+      throw new HttpException(
+        'Some price lists were not found',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const rows = [
+      ...(salePrice === undefined
+        ? []
+        : [{ priceListId: defaultList.id, price: salePrice }]),
+      ...prices,
+    ];
+
+    for (const { priceListId, price } of rows) {
+      await transaction.productPrice.upsert({
+        where: { productId_priceListId: { productId, priceListId } },
+        create: { productId, priceListId, price },
+        update: { price },
+      });
+    }
   }
 }

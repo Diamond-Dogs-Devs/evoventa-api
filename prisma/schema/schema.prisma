@@ -70,6 +70,7 @@ model Product {
   updatedAt DateTime @updatedAt
 
   OrderItem OrderItem[]
+  prices    ProductPrice[]
 
   @@unique([businessId, barcode])
   @@unique([businessId, sku])
@@ -105,6 +106,9 @@ model Client {
 
   userId String?
   user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  priceListId String?
+  priceList   PriceList? @relation(fields: [priceListId], references: [id], onDelete: Restrict)
 
   @@unique([businessId, userId, email])
 }
@@ -168,6 +172,9 @@ model Order {
 
   clientId String
   userId   String
+
+  priceListId String?
+  priceList   PriceList? @relation(fields: [priceListId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
