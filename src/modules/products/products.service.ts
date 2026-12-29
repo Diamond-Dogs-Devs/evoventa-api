@@ -10,7 +10,7 @@ import { Prisma, PrismaClient, Product } from '@prisma/client';
 import { CacheService } from '../cache/cache.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
-import { PaginationDto } from '../../common';
+import { ApiException, PaginationDto } from '../../common';
 import { CreateProductDto, UpdateProductDto } from './dto';
 import { normalizeBrand } from './helpers/normalize-brand';
 import { ensureDefaultPriceList } from '../price-lists/helpers/default-price-list';
@@ -360,16 +360,18 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     const listIds = prices.map(({ priceListId }) => priceListId);
 
     if (new Set(listIds).size !== listIds.length) {
-      throw new HttpException(
-        'Duplicated price list in prices',
+      throw new ApiException(
         HttpStatus.BAD_REQUEST,
+        'PRICE_LIST_DUPLICATED',
+        'Hay una lista repetida en los precios del producto.',
       );
     }
 
     if (listIds.includes(defaultList.id)) {
-      throw new HttpException(
-        'The default list price is set with salePrice',
+      throw new ApiException(
         HttpStatus.BAD_REQUEST,
+        'DEFAULT_PRICE_LIST_IN_PRICES',
+        'El precio de la lista predeterminada se define con el precio de venta.',
       );
     }
 
@@ -378,9 +380,10 @@ export class ProductsService extends PrismaClient implements OnModuleInit {
     });
 
     if (validLists !== listIds.length) {
-      throw new HttpException(
-        'Some price lists were not found',
+      throw new ApiException(
         HttpStatus.BAD_REQUEST,
+        'PRICE_LIST_NOT_FOUND',
+        'Alguna lista de precio no existe o está desactivada.',
       );
     }
 

@@ -140,7 +140,7 @@ test('[ERROR] create rejects duplicated price lists in prices', async () => {
       },
       businessId,
     ),
-  ).rejects.toThrow('Duplicated price list in prices');
+  ).rejects.toThrow('Hay una lista repetida en los precios del producto.');
   expect(tx.productPrice.upsert).not.toHaveBeenCalled();
 });
 
@@ -151,7 +151,7 @@ test('[ERROR] create rejects a price for the default list id', async () => {
       { ...dto, prices: [{ priceListId: defaultListId, price: 5 }] },
       businessId,
     ),
-  ).rejects.toThrow('The default list price is set with salePrice');
+  ).rejects.toThrow('El precio de la lista predeterminada se define con el precio de venta.');
   expect(tx.productPrice.upsert).not.toHaveBeenCalled();
 });
 
@@ -162,7 +162,7 @@ test('[ERROR] create rejects lists from another business or inactive', async () 
       { ...dto, prices: [{ priceListId: listA, price: 5 }] },
       businessId,
     ),
-  ).rejects.toThrow('Some price lists were not found');
+  ).rejects.toThrow('Alguna lista de precio no existe o está desactivada.');
   expect(tx.priceList.count).toHaveBeenCalledWith({
     where: { id: { in: [listA] }, businessId, isActive: true },
   });
@@ -215,7 +215,7 @@ test('[ERROR] update rejects the default list id in prices', async () => {
       { prices: [{ priceListId: defaultListId, price: 1 }] },
       businessId,
     ),
-  ).rejects.toThrow('The default list price is set with salePrice');
+  ).rejects.toThrow('El precio de la lista predeterminada se define con el precio de venta.');
   expect(tx.productPrice.upsert).not.toHaveBeenCalled();
 });
 

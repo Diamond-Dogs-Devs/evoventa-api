@@ -24,3 +24,10 @@ test('[ERROR] rejects an invalid name when provided', async () => {
   const errors = await check({ name: '' });
   expect(errors.map((e) => e.property)).toEqual(['name']);
 });
+
+test('[ERROR] an invalid isActive explains why in Spanish', async () => {
+  const errors = await check({ isActive: 'no' });
+  expect(Object.values(errors[0].constraints ?? {})).toContain(
+    'El estado de la lista no es válido.',
+  );
+});

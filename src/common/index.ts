@@ -1,4 +1,5 @@
 export * from './dto/pagination.dto';
+export * from './exceptions/ApiException';
 export * from './exceptions/HttpCustomExceptionFilter';
 export * from './guards/auth.guard';
 export * from './guards/decorators';

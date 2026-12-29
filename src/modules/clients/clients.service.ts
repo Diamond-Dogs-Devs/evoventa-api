@@ -8,7 +8,7 @@ import {
 import { PrismaClient } from '@prisma/client';
 import { CacheService } from '../cache/cache.service';
 
-import { CurrentUser, PaginationDto } from '../../common';
+import { ApiException, CurrentUser, PaginationDto } from '../../common';
 import { CreateClientDto, UpdateClientDto } from './dto';
 
 @Injectable()
@@ -169,7 +169,11 @@ export class ClientsService extends PrismaClient implements OnModuleInit {
     });
 
     if (!priceList) {
-      throw new HttpException('Price list not found', HttpStatus.BAD_REQUEST);
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        'PRICE_LIST_NOT_FOUND',
+        'La lista de precio no existe o está desactivada.',
+      );
     }
   }
 }

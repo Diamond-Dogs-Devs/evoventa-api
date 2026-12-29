@@ -1,12 +1,7 @@
-import {
-  HttpException,
-  HttpStatus,
-  Injectable,
-  Logger,
-  OnModuleInit,
-} from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
+import { ApiException } from '../../common/exceptions/ApiException';
 import { CreatePriceListDto, UpdatePriceListDto } from './dto';
 import { ensureDefaultPriceList } from './helpers/default-price-list';
 
@@ -43,9 +38,10 @@ export class PriceListsService extends PrismaClient implements OnModuleInit {
     });
 
     if (!priceList) {
-      throw new HttpException(
-        `Price list with id ${id} not found`,
+      throw new ApiException(
         HttpStatus.NOT_FOUND,
+        'PRICE_LIST_NOT_FOUND',
+        'La lista de precio ya no existe.',
       );
     }
 
@@ -60,9 +56,10 @@ export class PriceListsService extends PrismaClient implements OnModuleInit {
     }
 
     if (dto.isActive === false && priceList.isDefault) {
-      throw new HttpException(
-        'The default price list cannot be deactivated',
+      throw new ApiException(
         HttpStatus.BAD_REQUEST,
+        'DEFAULT_PRICE_LIST_PROTECTED',
+        'La lista predeterminada no se puede desactivar.',
       );
     }
 
@@ -88,9 +85,10 @@ export class PriceListsService extends PrismaClient implements OnModuleInit {
     });
 
     if (existing) {
-      throw new HttpException(
-        `Price list "${name}" already exists`,
+      throw new ApiException(
         HttpStatus.BAD_REQUEST,
+        'PRICE_LIST_NAME_EXISTS',
+        `Ya existe una lista llamada "${name}", aunque esté desactivada. Usa otro nombre.`,
       );
     }
   }

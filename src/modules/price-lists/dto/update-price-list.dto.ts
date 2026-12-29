@@ -4,6 +4,6 @@ import { CreatePriceListDto } from './create-price-list.dto';
 
 export class UpdatePriceListDto extends PartialType(CreatePriceListDto) {
   @IsOptional()
-  @IsBoolean()
+  @IsBoolean({ message: 'El estado de la lista no es válido.' })
   isActive?: boolean;
 }

@@ -116,7 +116,7 @@ test('[ERROR] rejects creating a client with an unknown, inactive or foreign pri
   withPriceList(service, null);
   await expect(
     service.create({ ...dto, priceListId: 'list-x' }, user),
-  ).rejects.toThrow('Price list not found');
+  ).rejects.toThrow('La lista de precio no existe o está desactivada.');
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -139,6 +139,6 @@ test('[ERROR] rejects updating a client with an invalid price list', async () =>
   withPriceList(service, null);
   await expect(
     service.update(client.id, { priceListId: 'list-x' }, user),
-  ).rejects.toThrow('Price list not found');
+  ).rejects.toThrow('La lista de precio no existe o está desactivada.');
   expect(update).not.toHaveBeenCalled();
 });

@@ -66,7 +66,7 @@ test('[ERROR] create rejects a duplicated name in the business', async () => {
   const { service, priceList } = ctx;
   priceList.findUnique.mockResolvedValue({ id: 'x' });
   await expect(service.create({ name: 'Mayoreo' }, businessId)).rejects.toThrow(
-    'Price list "Mayoreo" already exists',
+    'Ya existe una lista llamada "Mayoreo", aunque esté desactivada. Usa otro nombre.',
   );
   expect(priceList.create).not.toHaveBeenCalled();
 });
@@ -94,7 +94,7 @@ test('[ERROR] findOne throws not found for a list of another business', async ()
   const { service, priceList } = ctx;
   priceList.findFirst.mockResolvedValue(null);
   await expect(service.findOne('l9', businessId)).rejects.toThrow(
-    'Price list with id l9 not found',
+    'La lista de precio ya no existe.',
   );
 });
 
@@ -134,7 +134,7 @@ test('[ERROR] update rejects renaming to an existing name', async () => {
   priceList.findUnique.mockResolvedValue({ id: 'l2' });
   await expect(
     service.update('l1', { name: 'Taken' }, businessId),
-  ).rejects.toThrow('Price list "Taken" already exists');
+  ).rejects.toThrow('Ya existe una lista llamada "Taken", aunque esté desactivada. Usa otro nombre.');
   expect(priceList.update).not.toHaveBeenCalled();
 });
 
@@ -142,7 +142,7 @@ test('[ERROR] the default list cannot be deactivated', async () => {
   const { service, priceList, client } = ctx;
   await expect(
     service.update('default', { isActive: false }, businessId),
-  ).rejects.toThrow('The default price list cannot be deactivated');
+  ).rejects.toThrow('La lista predeterminada no se puede desactivar.');
   expect(priceList.update).not.toHaveBeenCalled();
   expect(client.updateMany).not.toHaveBeenCalled();
 });
@@ -194,6 +194,6 @@ test('[OK] remove soft-deletes by deactivating the list', async () => {
 test('[ERROR] remove rejects the default list', async () => {
   const { service } = ctx;
   await expect(service.remove('default', businessId)).rejects.toThrow(
-    'The default price list cannot be deactivated',
+    'La lista predeterminada no se puede desactivar.',
   );
 });

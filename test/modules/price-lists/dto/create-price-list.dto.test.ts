@@ -27,3 +27,20 @@ test.each([
   const errors = await check(payload);
   expect(errors.map((e) => e.property)).toEqual(['name']);
 });
+
+test.each([
+  ['missing', {}, 'Escribe un nombre para la lista.'],
+  ['not a string', { name: 5 }, 'El nombre debe ser texto.'],
+  [
+    'longer than 50',
+    { name: 'a'.repeat(51) },
+    'El nombre no puede pasar de 50 caracteres.',
+  ],
+])(
+  '[ERROR] a name that is %s explains why in Spanish',
+  async (_l, payload, text) => {
+    const errors = await check(payload);
+    const messages = errors.flatMap((e) => Object.values(e.constraints ?? {}));
+    expect(messages).toContain(text);
+  },
+);
