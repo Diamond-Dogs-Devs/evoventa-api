@@ -1,4 +1,10 @@
-import { IsEmail, IsString, IsMobilePhone } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  IsMobilePhone,
+  IsOptional,
+  IsUUID,
+} from 'class-validator';
 
 export class CreateClientDto {
   @IsString()
@@ -15,4 +21,9 @@ export class CreateClientDto {
 
   @IsString()
   rfc: string;
+
+  /** Price list used for this client's orders. Falls back to the default list. */
+  @IsOptional()
+  @IsUUID()
+  priceListId?: string | null;
 }

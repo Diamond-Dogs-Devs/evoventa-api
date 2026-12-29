@@ -54,7 +54,7 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
 
     const client = await this.client.findFirst({
       where: { id: clientId, businessId, userId, isActive: true },
-      select: { id: true },
+      select: { id: true, priceList: { select: { id: true, isActive: true } } },
     });
 
     if (!client) {
@@ -68,20 +68,45 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
       businessId,
     );
 
-    const totalAmount = createOrderDto.items.reduce((acc, orderItem) => {
-      const product = products.find(
-        (product) => product.id === orderItem.productId,
-      );
+    // Price list: the client's list when active, otherwise the default one.
+    const clientList = client.priceList?.isActive ? client.priceList : null;
+    const defaultList = clientList
+      ? null
+      : await this.priceList.findFirst({
+          where: { businessId, isDefault: true, isActive: true },
+          select: { id: true },
+        });
+    const priceListId = clientList?.id ?? defaultList?.id ?? null;
+
+    const listPrices = priceListId
+      ? await this.productPrice.findMany({
+          where: { priceListId, productId: { in: productIds } },
+          select: { productId: true, price: true },
+        })
+      : [];
+    const priceByProduct = new Map(
+      listPrices.map(({ productId, price }) => [productId, price]),
+    );
+
+    // Products without a price in the list use salePrice (default list price).
+    const unitPrice = (productId: string): number => {
+      const product = products.find((product) => product.id === productId);
 
       if (!product) {
         throw new HttpException(
-          `Product ${orderItem.productId} not found`,
+          `Product ${productId} not found`,
           HttpStatus.BAD_REQUEST,
         );
       }
 
-      return acc + product.salePrice * orderItem.quantity;
-    }, 0);
+      return priceByProduct.get(productId) ?? product.salePrice;
+    };
+
+    const totalAmount = createOrderDto.items.reduce(
+      (acc, orderItem) =>
+        acc + unitPrice(orderItem.productId) * orderItem.quantity,
+      0,
+    );
 
     const totalItems = createOrderDto.items.reduce((acc, orderItem) => {
       return acc + orderItem.quantity;
@@ -96,20 +121,15 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
           clientId,
           userId,
           businessId,
+          priceListId,
 
           OrderItem: {
             createMany: {
-              data: createOrderDto.items.map((orderItem) => {
-                const product = products.find(
-                  (product) => product.id === orderItem.productId,
-                );
-
-                return {
-                  price: product?.salePrice ?? 0,
-                  productId: orderItem.productId,
-                  quantity: orderItem.quantity,
-                };
-              }),
+              data: createOrderDto.items.map((orderItem) => ({
+                price: unitPrice(orderItem.productId),
+                productId: orderItem.productId,
+                quantity: orderItem.quantity,
+              })),
             },
           },
         },

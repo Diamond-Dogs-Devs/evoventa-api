@@ -7,9 +7,12 @@ import {
   Min,
   IsEnum,
   IsUrl,
+  IsArray,
+  ValidateNested,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { StatusList } from '../enum/status.enum';
+import { ProductPriceDto } from './product-price.dto';
 
 export class CreateProductDto {
   @IsString()
@@ -41,6 +44,13 @@ export class CreateProductDto {
   @Min(0)
   @Type(() => Number)
   salePrice!: number;
+
+  /** Prices for non-default lists. The default list always uses `salePrice`. */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductPriceDto)
+  prices?: ProductPriceDto[];
 
   @IsOptional()
   @IsString()

@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { hashSync } from 'bcrypt';
 import { seedBusiness } from './business.seed';
+import { seedPriceLists } from './price-lists.seed';
 
 const prisma = new PrismaClient();
 
@@ -122,6 +123,8 @@ async function main() {
       status: ProductStatus.AVAILABLE,
     },
   });
+
+  await seedPriceLists(prisma, businessId, [product1, product2], client2.id);
 
   await prisma.brand.createMany({
     data: [product1, product2].map(({ brand }) => ({

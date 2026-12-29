@@ -1,6 +1,12 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Role } from '@prisma/client';
+import { ApiException } from '../exceptions/ApiException';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -20,10 +26,14 @@ export class RolesGuard implements CanActivate {
 
     const user = request.user;
 
-    if (!user) {
-      return false;
+    if (!user || !requiredRoles.includes(user.role)) {
+      throw new ApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'No tienes permisos para realizar esta acción. Solo un administrador puede hacerlo.',
+      );
     }
 
-    return requiredRoles.includes(user.role);
+    return true;
   }
 }
